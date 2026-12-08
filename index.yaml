@@ -1103,6 +1103,84 @@ entries:
     version: 1.2.6-rc2
   - apiVersion: v2
     appVersion: v1
+    created: "2026-12-08T09:37:44.002282957Z"
+    dependencies:
+    - name: cert-manager-init
+      repository: file://../cert-manager-init
+      version: 1.1.3
+    - condition: canvas-namespaces.enabled
+      name: canvas-namespaces
+      repository: file://../canvas-namespaces
+      version: 1.0.1
+    - condition: oda-crds.enabled
+      name: oda-crds
+      repository: file://../oda-crds
+      version: 1.3.5
+    - condition: keycloak.enabled
+      name: keycloak
+      repository: https://charts.bitnami.com/bitnami
+      version: 13.0.3
+    - name: component-operator
+      repository: file://../component-operator
+      version: 1.4.4
+    - name: identityconfig-operator-keycloak
+      repository: file://../identityconfig-operator-keycloak
+      version: 1.2.8
+    - condition: api-operator-istio.enabled
+      name: api-operator-istio
+      repository: file://../api-operator-istio
+      version: 1.1.5
+    - condition: dependentapi-simple-operator.enabled
+      name: dependentapi-simple-operator
+      repository: file://../dependentapi-simple-operator
+      version: 1.0.6
+    - condition: dependency-management-keycloak-authz.enabled
+      name: dependency-management-keycloak-authz
+      repository: file://../dependency-management-keycloak-authz
+      version: 0.2.2
+    - name: secretsmanagement-operator
+      repository: file://../secretsmanagement-operator
+      version: 1.0.3
+    - condition: canvas-vault.enabled
+      name: canvas-vault
+      repository: file://../canvas-vault
+      version: 1.0.2
+    - name: oda-webhook
+      repository: file://../oda-webhook
+      version: 1.2.4
+    - condition: kong-gateway-install.enabled
+      name: api-operator-kong
+      repository: file://../kong-gateway
+      version: 1.1.3
+    - condition: apisix-gateway-install.enabled
+      name: api-operator-apisix
+      repository: file://../apisix-gateway
+      version: 1.1.2
+    - condition: canvas-info-service.enabled
+      name: canvas-info-service
+      repository: file://../canvas-info-service
+      version: 1.0.2
+    - condition: resource-inventory.enabled
+      name: resource-inventory
+      repository: file://../resource-inventory
+      version: 1.1.1
+    - condition: pdb-management-operator.enabled
+      name: pdb-management-operator
+      repository: file://../pdb-management-operator
+      version: 0.1.2
+    - condition: component-registry.enabled
+      name: component-registry
+      repository: file://../component-registry
+      version: 0.1.0
+    description: A Helm of helm to orchestrate the ODA installation
+    digest: 7bcce7e13083fa81c12cd49e27d9a751d6e1530467775a02d9776e2c2c006d5d
+    name: canvas-oda
+    type: application
+    urls:
+    - https://github.com/tmforum-oda/oda-canvas/releases/download/canvas-oda-1.2.6-rc10/canvas-oda-1.2.6-rc10.tgz
+    version: 1.2.6-rc10
+  - apiVersion: v2
+    appVersion: v1
     created: "2026-08-11T06:54:51.1112914Z"
     dependencies:
     - name: cert-manager-init
@@ -4156,6 +4234,16 @@ entries:
   oda-crds:
   - apiVersion: v2
     appVersion: v1
+    created: "2026-12-08T09:37:44.284092858Z"
+    description: A helm chart to deploy the Canvas CRDs
+    digest: faa31ee7f4898fccccfc5c592e4da0212846596d9e7c2ac36a41945ca07a0429
+    name: oda-crds
+    type: application
+    urls:
+    - https://github.com/tmforum-oda/oda-canvas/releases/download/oda-crds-1.3.5/oda-crds-1.3.5.tgz
+    version: 1.3.5
+  - apiVersion: v2
+    appVersion: v1
     created: "2026-10-20T15:07:12.743678086Z"
     description: A helm chart to deploy the Canvas CRDs
     digest: f5106ae139f9625f689cefd0145acf51a61487c6d78039aa538b4a6b5edec90d
@@ -4508,4 +4596,4 @@ entries:
     urls:
     - https://github.com/tmforum-oda/oda-canvas/releases/download/secretsmanagement-operator-0.1.2/secretsmanagement-operator-0.1.2.tgz
     version: 0.1.2
-generated: "2026-11-20T09:37:30.602866115Z"
+generated: "2026-12-08T09:37:44.284892904Z"
