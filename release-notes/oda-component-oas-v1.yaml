@@ -791,7 +791,8 @@ openAPIV3Schema:
                       - apiType
                   canvasSystemRole:
                     description: This is the name of the role that the Canvas controllers will use to interact with the component's APIs.
-                      It must exist in the roles exposed by the partyRole API.
+                      The Identity Config operator creates this role, so it does not have to come from a roles API.
+                      The component's other roles are declared statically in componentRole, or managed dynamically by exposing the TMF672 User Roles and Permissions API or the TMF669 Party Role Management API in securityFunction.exposedAPIs.
                     type: string
                   componentRole:
                     description: This allows components to declare statically defined roles that should be configured in Identity Management solution. 
