@@ -9,8 +9,7 @@ It is also prepared to support Multi-Canvas scenarios, where an upstream Compone
 
 ## Prerequisites
 
-ODA Canvas is installed with default values.  
-(compreg not yet released. So, install from main branch is neccessary)
+ODA Canvas release 1.2.6 or later is installed with default values.
 
 
 ## Port-Forward Component-Registry UI

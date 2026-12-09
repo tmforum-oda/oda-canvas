@@ -36,7 +36,7 @@ kubectl delete ns components canvas-vault cert-manager canvas
 ```
 helm repo add jetstack https://charts.jetstack.io
 helm repo add bitnami https://charts.bitnami.com/bitnami
-helm repo add istio https://istio-release.storage.googleapis.com/charts
+helm repo add istio https://blob.istio.io/istio-release/charts
 helm repo update
 
 helm dependency update ./charts/cert-manager-init
@@ -866,7 +866,7 @@ cd %USERPROFILE%\git\oda-canvas\demos\kind
 ```
 
 ```
-helm repo add istio https://istio-release.storage.googleapis.com/charts
+helm repo add istio https://blob.istio.io/istio-release/charts
 helm repo update
 kubectl create namespace istio-system
 helm install istio-base istio/base -n istio-system

@@ -133,7 +133,7 @@ helm repo add bitnami https://charts.bitnami.com/bitnami
 We follow the helm steps provided by [Istio](https://istio.io/latest/docs/setup/install/helm/)
 
 ``` bash
-helm repo add istio https://istio-release.storage.googleapis.com/charts
+helm repo add istio https://blob.istio.io/istio-release/charts
 helm repo update
 kubectl create namespace istio-system
 helm install istio-base istio/base -n istio-system
@@ -259,7 +259,7 @@ Components which do not request Secrets-Management will work without any errors.
 ### Component Registry
 
 > [!NOTE]
-> The Component Registry is included in the `main` branch, but is not part of the latest release (1.2.5 from March 2026).
+> The Component Registry is included in release 1.2.6 and later.
 
 By default, the Component Registry is deployed into the canvas namespace.  
 A description of the UI and instructions on how to set up Component Registry for a multi-canvas scenario  
