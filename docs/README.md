@@ -187,7 +187,7 @@ The `@docs` agent assists with documentation creation and maintenance:
 - ❌ Cannot modify helm-docs generated content
 - ❌ Limited to markdown and PlantUML files
 
-See [Custom Copilot Agent Guide](custom-copilot-agent.md) for detailed usage.
+See [Custom Copilot Agent Guide](custom-copilot-documentation-agent.md) for detailed usage.
 
 ## Contributing to Documentation
 

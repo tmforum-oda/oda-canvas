@@ -12,7 +12,7 @@ The OAuth2 EnvoyFilter Operator is a component of the ODA Canvas that enforces t
 
 ## Build and Release
 
-The build and release process for docker images is described in [work-with-dockerimages.md](../../../docs/developer/work-with-dockerimages.md).
+The build and release process for docker images is described in [work-with-dockerimages.md](../../../../docs/developer/work-with-dockerimages.md).
 
 ## Testing KOPF module from workstation
 

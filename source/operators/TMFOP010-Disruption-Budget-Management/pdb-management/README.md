@@ -704,24 +704,24 @@ The operator requires the following permissions:
 
 ### ODA Canvas Integration
 
-- **[Use Case Library](../../../usecase-library/README.md)** - Real-world ODA Canvas use cases and examples
-- **[Feature Definition and Test Kit](../../../feature-definition-and-test-kit/README.md)** - Testing framework and feature definitions
-- **[Canvas Installation Guide](../../../installation/README.md)** - Complete ODA Canvas installation instructions
-- **[Canvas Portal](../../../canvas-portal/README.md)** - Web-based Canvas management interface
+- **[Use Case Library](../../../../usecase-library/README.md)** - Real-world ODA Canvas use cases and examples
+- **[Feature Definition and Test Kit](../../../../feature-definition-and-test-kit/README.md)** - Testing framework and feature definitions
+- **[Canvas Installation Guide](../../../../installation/README.md)** - Complete ODA Canvas installation instructions
+- **[Canvas Portal](../../../../canvas-portal/README.md)** - Web-based Canvas management interface
 
 ### Technical Documentation
 
-- **[Canvas Design Document](../../../Canvas-design.md)** - Overall Canvas architecture and design principles
-- **[Component Management](../TMFOP001-Component-Management/README.md)** - Core component lifecycle management
-- **[API Management](../TMFOP002-API-Management/README.md)** - API gateway and management operators
-- **[Identity Configuration](../TMFOP003-Identity-Config/README.md)** - Identity and authentication management
-- **[Secrets Management](../TMFOP007-Secrets-Management/README.md)** - Secrets and credentials management
+- **[Canvas Design Document](../../../../Canvas-design.md)** - Overall Canvas architecture and design principles
+- **[Component Management](../../TMFOP001-Component-Management/README.md)** - Core component lifecycle management
+- **[API Management](../../TMFOP002-API-Management/README.md)** - API gateway and management operators
+- **[Identity Configuration](../../TMFOP003-Identity-Config/README.md)** - Identity and authentication management
+- **[Secrets Management](../../TMFOP007-Secrets-Management/README.md)** - Secrets and credentials management
 
 ### Observability and Operations
 
-- **[Observability Design](../../../Observability-design.md)** - Monitoring, logging, and tracing architecture
-- **[Authentication Design](../../../Authentication-design.md)** - Security and authentication patterns
-- **[Security Principles](../../../SecurityPrinciples.md)** - Security best practices and principles
+- **[Observability Design](../../../../Observability-design.md)** - Monitoring, logging, and tracing architecture
+- **[Authentication Design](../../../../Authentication-design.md)** - Security and authentication patterns
+- **[Security Principles](../../../../SecurityPrinciples.md)** - Security best practices and principles
 
 ### Standards and Specifications
 
@@ -738,10 +738,10 @@ The operator requires the following permissions:
 
 ### Development and Contributing
 
-- **[Contributing Guidelines](../../../CONTRIBUTING.md)** - How to contribute to ODA Canvas
-- **[Docker Image Guidelines](../../../docs/developer/work-with-dockerimages.md)** - Docker image building and management
-- **[Development Environment](../../../devcontainer.md)** - Development container setup
-- **[Code of Conduct](../../../code-of-conduct.md)** - Community standards and behavior
+- **[Contributing Guidelines](../../../../CONTRIBUTING.md)** - How to contribute to ODA Canvas
+- **[Docker Image Guidelines](../../../../docs/developer/work-with-dockerimages.md)** - Docker image building and management
+- **[Development Environment](../../../../devcontainer.md)** - Development container setup
+- **[Code of Conduct](../../../../code-of-conduct.md)** - Community standards and behavior
 
 ---
 

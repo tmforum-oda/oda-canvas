@@ -57,7 +57,7 @@ The list below shows the features organized by use case, with their current test
 * ⏳ [F001 - Logging and Monitoring of Authentication Activity](features/UC010-F001-External-Authentication-Logging-and-Monitoring-of-Authentication-Activity.feature)
 
 ### UC012 - View Business Observability
-* ⏳ [F001 - View Functional Observability](features/UC012-F001-View-Functional-Observability.feature)
+* ⏳ [F001 - Observability OpenTelemetry configuration](features/UC012-F001-Observability-OpenTelemetry-configuration.feature)
 
 ### UC013 - Seamless upgrade
 * ✅ [F001 - Installing components using prev version](features/UC013-F001-Seamless-upgrades-Installing-components-using-prev-version.feature)

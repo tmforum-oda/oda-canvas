@@ -6,7 +6,7 @@ The `bdd-feature-generator` custom agent is a specialized GitHub Copilot agent d
 
 ## Location
 
-**Agent Profile**: [.github/agents/bdd-feature-generator.agent.md](.github/agents/bdd-feature-generator.agent.md)
+**Agent Profile**: [.github/agents/bdd-feature-generator.agent.md](../.github/agents/bdd-feature-generator.agent.md)
 
 ## What It Does
 
