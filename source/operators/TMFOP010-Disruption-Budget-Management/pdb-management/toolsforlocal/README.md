@@ -357,5 +357,5 @@ kubectl get availabilitypolicy --all-namespaces
 ## Related Documentation
 
 - [Main README](../../README.md)
-- [Technical Documentation](../../docs/TECHNICAL_DOCUMENTATION.md)
-- [Verification Guide](../../docs/VERIFICATION.md)
+- [Technical Documentation](../docs/TECHNICAL_DOCUMENTATION.md)
+- [Verification Guide](../docs/VERIFICATION.md)

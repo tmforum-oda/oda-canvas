@@ -31,5 +31,5 @@ The use-case above is for the install of a new component. If you upgrade a compo
 
 ## Delete component 
 
-![enableEventSubscription](./pumlFiles/enableEventSubscription-delete.svg)
-[plantUML code](pumlFiles/enableEventSubscription-delete.puml)
+![enableEventSubscription](./pumlFiles/enableEventSubscription-with-delete.svg)
+[plantUML code](pumlFiles/enableEventSubscription-with-delete.puml)
