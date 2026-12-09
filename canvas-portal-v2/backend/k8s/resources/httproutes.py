@@ -136,6 +136,9 @@ def list_httproutes(namespace: str | None, user: AuthUser) -> list[dict]:
         if e.status == 403:
             logger.warning("HTTPRoute list denied for namespace=%r", namespace)
             return []
+        if e.status == 404:
+            logger.info("HTTPRoute CRD is not installed, so there are no HTTPRoutes to list")
+            return []
         raise
     return response.get("items", [])
 

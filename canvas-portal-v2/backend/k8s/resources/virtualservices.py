@@ -56,12 +56,17 @@ def get_virtualservice_for_exposedapi(exposedapi_name: str, namespace: str, user
             )
         except client.exceptions.ApiException as e:
             if e.status == 404:
-                response = custom_api.list_namespaced_custom_object(
-                    group=ISTIO_GROUP,
-                    version=ISTIO_VERSION,
-                    namespace=namespace,
-                    plural=VS_PLURAL,
-                )
+                try:
+                    response = custom_api.list_namespaced_custom_object(
+                        group=ISTIO_GROUP,
+                        version=ISTIO_VERSION,
+                        namespace=namespace,
+                        plural=VS_PLURAL,
+                    )
+                except client.exceptions.ApiException as list_error:
+                    if list_error.status == 404:
+                        return None
+                    raise
                 for virtualservice in response.get("items", []):
                     if _matches_exposedapi(virtualservice, exposedapi_name):
                         return virtualservice
@@ -97,6 +102,9 @@ def list_virtualservices(namespace: str | None, user: AuthUser) -> list[dict]:
     except client.exceptions.ApiException as e:
         if e.status == 403:
             logger.warning("VirtualService list denied for namespace=%r", namespace)
+            return []
+        if e.status == 404:
+            logger.info("VirtualService CRD is not installed, so there are no VirtualServices to list")
             return []
         raise
     return response.get("items", [])
