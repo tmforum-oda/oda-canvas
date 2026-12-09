@@ -18,7 +18,7 @@ This operator should be deployed within Kubernetes clusters running the ODA Canv
 
 ## Build and Release
 
-The build and release process for docker images is described in [work-with-dockerimages.md](../../../docs/developer/work-with-dockerimages.md).
+The build and release process for docker images is described in [work-with-dockerimages.md](../../../../docs/developer/work-with-dockerimages.md).
 
 ## Testing KOPF module from workstation
 

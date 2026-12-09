@@ -549,5 +549,5 @@ This project is licensed under the Apache 2.0 License - see the LICENSE file for
 ## Related Projects
 
 - [TM Forum ODA Canvas](https://github.com/tmforum-oda/oda-canvas)
-- [Product Catalog MCP Server](../../../reference-example-components/source/ProductCatalog/MCPServerMicroservice/)
+- [Product Catalog MCP Server](https://github.com/tmforum-oda/reference-example-components/tree/master/source/ProductCatalog/MCPServerMicroservice)
 - [Model Context Protocol](https://modelcontextprotocol.io/)

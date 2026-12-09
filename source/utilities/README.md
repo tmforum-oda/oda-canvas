@@ -20,7 +20,7 @@ kubectl canvas-logs [component name] [component operator pod name]
 
 The utility will use the current kubeconfig to connect to the Kubernetes cluster. You should get a screen like the one below:
 
-![Screenshot](canvas-log-viewer.png)
+![Screenshot](canvas-log-viewer/canvas-log-viewer.png)
 
 To exit the utility, type `CTRL-C`
 
@@ -57,7 +57,7 @@ kubectl component-info
 
 The utility will use the current kubeconfig to connect to the Kubernetes cluster. It will show 'No ODA Components to view' if there are no components being deployed. If there are components, you will get a screen like the one below:
 
-![Screenshot](component-viewer.png)
+![Screenshot](component-viewer/component-viewer.png)
 
 To exit the utility, type `CTRL-C`
 

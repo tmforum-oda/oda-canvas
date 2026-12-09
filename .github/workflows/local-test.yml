@@ -71,12 +71,14 @@ jobs:
         
     - name: Install Istio (minimal)
       run: |
-        helm repo add istio https://istio-release.storage.googleapis.com/charts
+        # Istio is pinned to the version these workflows last passed with. Istio
+        # 1.32 isn't tested on Kubernetes 1.30, which the test cluster runs
+        helm repo add istio https://blob.istio.io/istio-release/charts
         helm repo update
         
         kubectl create namespace istio-system
-        helm install istio-base istio/base -n istio-system --set defaultRevision=default
-        helm install istiod istio/istiod -n istio-system --wait --timeout=5m \
+        helm install istio-base istio/base --version 1.30.9 -n istio-system --set defaultRevision=default
+        helm install istiod istio/istiod --version 1.30.9 -n istio-system --wait --timeout=5m \
           --set pilot.resources.requests.cpu=50m \
           --set pilot.resources.requests.memory=128Mi \
           --set global.proxy.resources.requests.cpu=10m \
@@ -84,7 +86,7 @@ jobs:
         
         kubectl create namespace istio-ingress
         kubectl label namespace istio-ingress istio-injection=enabled
-        helm install istio-ingress istio/gateway -n istio-ingress \
+        helm install istio-ingress istio/gateway --version 1.30.9 -n istio-ingress \
           --set labels.app=istio-ingress \
           --set labels.istio=ingressgateway \
           --set resources.requests.cpu=50m \
