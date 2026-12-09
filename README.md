@@ -74,6 +74,7 @@ Security principles for the ODA Canvas design are documented in [ODA Security Pr
 
 | Version    | Release notes                         |
 |:----------:|---------------------------------------|
+| 1.2.6      | December 2026 release, introducing the Component Registry                        |
 | 1.2.5      | March 2026 release ahead of Elevate                                              |
 | 1.2.4      | October 2025 release ahead of Innovate Asia                                      |
 | 1.2.3      | June 2025 release ahead of DTW                                                   |
