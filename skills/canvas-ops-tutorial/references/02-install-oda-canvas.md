@@ -187,7 +187,7 @@ Only one external API gateway can be active at a time. Istio is always present f
 Istio must be installed before the Canvas, regardless of which external API gateway is chosen. Skip this step if Istio is already running.
 
 ```bash
-helm repo add istio https://istio-release.storage.googleapis.com/charts
+helm repo add istio https://blob.istio.io/istio-release/charts
 helm repo update
 kubectl create namespace istio-system
 helm install istio-base istio/base -n istio-system

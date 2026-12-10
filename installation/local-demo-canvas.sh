@@ -97,7 +97,7 @@ fi
 
 # ---------------------------------------------------------------------------
 step "Installing Istio"
-helm repo add istio https://istio-release.storage.googleapis.com/charts --force-update >/dev/null
+helm repo add istio https://blob.istio.io/istio-release/charts --force-update >/dev/null
 helm repo add oda-canvas https://tmforum-oda.github.io/oda-canvas --force-update >/dev/null
 helm repo add oda-components https://tmforum-oda.github.io/reference-example-components --force-update >/dev/null
 helm repo update >/dev/null

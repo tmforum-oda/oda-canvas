@@ -21,7 +21,7 @@ The project is released under the Apache 2 license. Please ensure that you have 
 
 ## How is the Canvas released?
 
-The ODA Canvas has **general releases** and **pre-releases** of the `canvas-oda` chart. The current general release is `canvas-oda-1.2.5`.
+The ODA Canvas has **general releases** and **pre-releases** of the `canvas-oda` chart. The current general release is `canvas-oda-1.2.6`.
 
 - **Pre-release.** Most pull requests create a new pre-release when they're merged. A pre-release uses the next version, plus a suffix of the proposer's initials and an index. For example, `canvas-oda-1.2.6-rc6` is the sixth pre-release of `1.2.6`, proposed by `rc`. Choose the next version by how much the canvas changes since the last general release: `1.2.6` for a patch, `1.3.0` for new features, or `2.0.0` for breaking changes.
 - **General release.** Periodically, aiming for once a month, the maintainers run a full regression test of the latest pre-release, update the BDD badges, and release that version without a suffix, for example `canvas-oda-1.2.6`.

@@ -91,8 +91,10 @@ jobs:
             name=$(yq '.name' "$chart/Chart.yaml")
             version=$(yq '.version' "$chart/Chart.yaml")
             tag="$name-$version"
-            created=$(gh release view "$tag" --json createdAt --jq .createdAt 2>/dev/null || true)
-            if [ -z "$created" ] || [[ "$created" < "$STARTED_AT" ]]; then
+            # Not createdAt: that is the date of the commit, which is always
+            # before the run started
+            published=$(gh release view "$tag" --json publishedAt --jq .publishedAt 2>/dev/null || true)
+            if [ -z "$published" ] || [[ "$published" < "$STARTED_AT" ]]; then
               echo "$tag: not created by this run, left as it is"
             elif [[ "$version" == *-* ]]; then
               gh release edit "$tag" --prerelease --latest=false

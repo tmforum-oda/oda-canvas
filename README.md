@@ -53,7 +53,7 @@ The reference implementation operators are freely available for organizations to
 
 ### Maturity
 
-The Canvas is generally available. Release 1.2.0 introduced the `v1` component specification (December 2024), and there have been regular releases since: the latest is 1.2.5 (March 2026), and 1.2.6 is in release candidates. Every change is checked by the [BDD test kit](feature-definition-and-test-kit/README.md), running against a real Kubernetes cluster (Kind) in the GitHub Actions workflows.
+The Canvas is generally available. Release 1.2.0 introduced the `v1` component specification (December 2024), and there have been regular releases since: the latest is 1.2.6 (December 2026). Every change is checked by the [BDD test kit](feature-definition-and-test-kit/README.md), running against a real Kubernetes cluster (Kind) in the GitHub Actions workflows.
 
 The Canvas has been tested on AWS EKS, Azure AKS, Google GKE, Rancher, MicroK8s, Minikube, Docker Desktop, Kind and K3s. See the [Installation Guide](installation/README.md) for the details of each platform.
 
@@ -95,6 +95,6 @@ Security principles for the ODA Canvas design are documented in [ODA Security Pr
 
 | | |
 | ---- | ---- |
-| [Component Registry](./docs/component-registry/README.md) | Not yet released, but will be included in the next release.<br> Contains documentation of Component Registry UI as well as how to install a standalone Component Registry for a multi-canvas scenario |
+| [Component Registry](./docs/component-registry/README.md) | Contains documentation of Component Registry UI as well as how to install a standalone Component Registry for a multi-canvas scenario |
 | [How To work with Dockerimages](./docs/developer/work-with-dockerimages.md) | For developers, documents the build and release process for Docker images in this repository | 
  
