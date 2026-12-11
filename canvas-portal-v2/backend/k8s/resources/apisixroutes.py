@@ -101,8 +101,10 @@ def get_apisixroute_for_exposedapi(exposedapi_name: str, user: AuthUser, namespa
                     namespace=search_ns,
                     plural=AR_PLURAL,
                 ).get("items", [])
-            except client.exceptions.ApiException:
-                continue
+            except client.exceptions.ApiException as e:
+                if e.status == 404:
+                    continue
+                raise
             for route in all_routes:
                 if _matches_exposedapi(route, exposedapi_name):
                     return route
@@ -133,8 +135,10 @@ def list_apisixroutes(user: AuthUser, namespace: str = None) -> list[dict]:
                     namespace=search_ns,
                     plural=AR_PLURAL,
                 )
-            except client.exceptions.ApiException:
-                continue
+            except client.exceptions.ApiException as e:
+                if e.status == 404:
+                    continue
+                raise
 
             for route in response.get("items", []):
                 meta = route.get("metadata", {})
