@@ -1,0 +1,18 @@
+@startuml
+participant "Component / SRE" as Actor
+entity Deployment
+participant "PDB Management\nOperator" as PDBOperator
+entity PodDisruptionBudget as PDB
+
+== Create or Update PDB from Annotations ==
+Actor -> Deployment: create/update with replicas >= 2 and\noda.tmforum.org/availability-class
+Deployment -> PDBOperator: reconcile event
+PDBOperator -> PDBOperator: validate availability class &\ncomponent-function (e.g. security upgrade)
+PDBOperator -> PDBOperator: check maintenance-window annotation
+PDBOperator -> PDB: create or update <deployment>-pdb\n(minAvailable: 20% / 50% / 75% / 90% or 0 in maintenance)
+
+== Delete Deployment ==
+Actor -> Deployment: delete
+Deployment -> PDBOperator: reconcile deletion
+PDBOperator -> PDB: remove <deployment>-pdb
+@enduml
