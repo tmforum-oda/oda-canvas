@@ -96,8 +96,10 @@ def get_httproute_for_exposedapi(exposedapi_name: str, namespace: str, user: Aut
                 namespace=namespace,
                 plural=HR_PLURAL,
             ).get("items", [])
-        except client.exceptions.ApiException:
-            return None
+        except client.exceptions.ApiException as e:
+            if e.status == 404:
+                return None
+            raise
 
         for route in all_routes:
             if _matches_exposedapi(route, exposedapi_name):
