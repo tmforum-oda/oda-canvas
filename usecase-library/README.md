@@ -44,7 +44,9 @@ The use cases are named based on the [use-case naming conventions](use-case-nami
 - UC012: [View Business Observability](./UC012-View-Business-Observability.md) - Run-time view of business observability data.
 - UC013: [Upgrade Canvas](./UC013-Upgrade-Canvas.md) - Seamless in-life upgrade of the ODA Canvas.
 - UC014: [Secrets Management JWT-based](./UC014-Secrets-Management-JWT-based.md) - Manage component secrets using JWT/OIDC provider capabilities and Canvas-Vault integration without requiring bootstrap credentials.
+- UC015: [Configure API Gateway](./UC015-Configure-API-Gateway.md) - Configure API Gateway routes and policies (such as rate limiting and API key authentication) for exposed ODA Component APIs.
 - UC016: [ODA Component and API Registry](./UC016-ODA-Component-and-API-Registry.md) - Centralized registry providing visibility into deployed ODA Components, their exposed APIs, and operational status.
+- UC017: [Manage Pod Disruption Budgets](./UC017-Manage-Pod-Disruption-Budgets.md) - Automatically create, update, and enforce Kubernetes Pod Disruption Budgets for ODA Components based on annotations and availability policies.
 
 
 
