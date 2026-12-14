@@ -4,7 +4,7 @@
 
 This use case describes how the ODA Canvas automatically protects **ODA Component** workload availability during voluntary disruptions?such as node drains, cluster upgrades, and autoscaling events?by managing Kubernetes `PodDisruptionBudget` (PDB) resources. Rather than requiring operations teams to hand-craft and maintain individual PDB manifests for every workload, the PDB Management **operators** reconcile `Deployment` annotations and cluster-wide or namespace-scoped `AvailabilityPolicy` custom resources into appropriately sized PDBs.
 
-The operator supports both developer-level deployment annotations and centralized platform governance through `AvailabilityPolicy` enforcement modes (`strict`, `flexible`, and `advisory`), automatic availability upgrades for **securityFunction** workloads, scheduled maintenance windows that temporarily suspend disruption protection, and validating admission webhooks that reject invalid policy configurations before persistence.
+The operator supports both developer-level deployment annotations and centralized platform governance through `AvailabilityPolicy` enforcement modes (`strict`, `flexible`, and `advisory`), automatic availability upgrades for **securityFunction** workloads, maintenance-window annotation parsing and policy validation (with automatic PDB suspension reserved for future implementation), and validating admission webhooks that reject invalid policy configurations before persistence.
 
 This use case is realized by the TMFOP010 Disruption Budget Management operator (`pdb-management`) in the ODA Canvas.
 
@@ -18,7 +18,7 @@ Uses assumptions:
 
 ## Annotation-Based PDB Management
 
-Component teams declare availability requirements directly on a `Deployment` via `oda.tmforum.org/*` annotations, and the PDB Management operator creates, updates, suspends during maintenance windows, and deletes the corresponding `<deployment>-pdb` `PodDisruptionBudget`.
+Component teams declare availability requirements directly on a `Deployment` via `oda.tmforum.org/*` annotations, and the PDB Management operator creates, updates, and deletes the corresponding `<deployment>-pdb` `PodDisruptionBudget`.
 
 ![uc017-pdb-annotation-management-sequence](./pumlFiles/uc017-pdb-annotation-management.svg)
 
@@ -33,7 +33,7 @@ The Annotation-Based PDB Management process follows these steps:
    - Maps the availability class to a `minAvailable` threshold (`non-critical`: `20%`, `standard`: `50%`, `high-availability`: `75%`, `mission-critical`: `90%`).
    - Automatically upgrades `standard` security workloads (`oda.tmforum.org/component-function: security`) to `high-availability` (`75%`).
    - Skips PDB creation when `replicas < 2` (single-replica or zero-replica deployments) or when the availability class is invalid or malformed.
-3. **Reconcile `PodDisruptionBudget`**: The operator creates or updates `<deployment>-pdb` in the deployment's namespace, updates `minAvailable` dynamically when annotations or scale counts change (such as scaling from 1 to multiple replicas), and honors active maintenance windows.
+3. **Reconcile `PodDisruptionBudget`**: The operator creates or updates `<deployment>-pdb` in the deployment's namespace, and updates `minAvailable` dynamically when annotations or scale counts change (such as scaling from 1 to multiple replicas). Although `oda.tmforum.org/maintenance-window` is read during reconciliation, automatic PDB suspension is not yet wired up, so the PDB keeps its resolved `minAvailable` value.
 4. **Remove on Deletion**: When the `Deployment` is deleted, the operator ensures `<deployment>-pdb` is cleaned up without leaving orphaned resources.
 
 ### Expected Outcome
@@ -105,14 +105,14 @@ The `PodDisruptionBudget` managed for an eligible `Deployment` progresses throug
 
 1. **Skipped**: The `Deployment` has fewer than 2 replicas or lacks valid availability annotations/matching policies; no PDB is created.
 2. **Active**: A `<deployment>-pdb` resource is created and maintained with `minAvailable` matching the resolved availability class or custom policy target.
-3. **Maintenance Suspended**: During an active maintenance window, disruption protection is temporarily relaxed (`minAvailable: 0`) and restored automatically once the window ends.
-4. **Removed**: Upon `Deployment` or namespace deletion, the managed PDB is deleted cleanly.
+3. **Removed**: Upon `Deployment` or namespace deletion, the managed PDB is deleted cleanly.
 
 ## Implementation Notes
 
 ### Operator Responsibilities
 
 - **PDB Management**: Watches `Deployment` and `AvailabilityPolicy` resources, resolves policy priority and enforcement modes, reconciles `PodDisruptionBudget` objects, exposes admission webhooks, and recovers existing PDB state across operator restarts.
+- **Maintenance Windows**: The operator reads `oda.tmforum.org/maintenance-window` on deployments and the webhook validates `maintenanceWindow` formats on `AvailabilityPolicy` resources, but temporary PDB suspension during active maintenance windows is not yet enabled (the PDB retains its resolved `minAvailable`, e.g. `75%` for `high-availability`).
 
 ### Custom Resources
 
@@ -131,7 +131,7 @@ This use case involves the following custom resources:
 This use case is tested by the following Behaviour-Driven Development features:
 
 - **UC017-F001**: [PDB Management - Annotation Based](../feature-definition-and-test-kit/features/UC017-F001-PDB-Management-Annotation-Based.feature)
-  - Tests annotation-driven PDB creation across availability classes, security component auto-upgrades, updates, deletions, maintenance windows, and single-replica or invalid-class skipping.
+  - Tests annotation-driven PDB creation across availability classes, security component auto-upgrades, updates, deletions, maintenance-window annotations, and single-replica or invalid-class skipping.
 - **UC017-F002**: [PDB Management - Policy Based](../feature-definition-and-test-kit/features/UC017-F002-PDB-Management-Policy-Based.feature)
   - Tests `AvailabilityPolicy` `strict`, `flexible`, and `advisory` enforcement modes, priority resolution, custom PDB values, and override reasons.
 - **UC017-F003**: [PDB Management - Webhook Validation](../feature-definition-and-test-kit/features/UC017-F003-PDB-Management-Webhook-Validation.feature)
