@@ -1372,10 +1372,14 @@ async def processDependentAPIs(
             logw.info(f"TODO: Update DependentAPI {old_cr_name}")
             # keep the required flag in the status in step with the spec, so that
             # the status summary honours a changed flag (issue #663)
-            oldDependentAPI["required"] = is_dependentapi_required(
-                desired_by_cr_name[old_cr_name]
+            dependentAPIChildren.append(
+                {
+                    **oldDependentAPI,
+                    "required": is_dependentapi_required(
+                        desired_by_cr_name[old_cr_name]
+                    ),
+                }
             )
-            dependentAPIChildren.append(oldDependentAPI)
 
     # Create new DependentAPIs
     for cr_name, api in desired_by_cr_name.items():

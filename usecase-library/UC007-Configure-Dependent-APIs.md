@@ -100,7 +100,7 @@ To declare an optional dependent API, set `required: false` on the `dependentAPI
 
 The `required` flag is optional and defaults to `true`, so a dependent API without the flag is required. The Canvas handles the two kinds of dependent API as follows:
 
-* The Component Operator creates a DependentAPI resource for every dependent API, required or optional, and copies the `required` flag to its `spec.required`. The dependency operator resolves an optional dependent API in the same way as a required one.
+* The Component Operator creates a DependentAPI resource for every dependent API, required or optional, and sets its `spec.required` from the `required` flag when it creates the resource. The dependency operator resolves an optional dependent API in the same way as a required one.
 * Only the **required** dependent APIs hold the Component at the `In-Progress-DepApi` deployment status. Once every required dependent API is ready, the Component moves to `Complete`, even if some optional dependent APIs are not resolved.
 * The Component reports the optional dependent APIs that are not yet resolved in `status['summary/status'].optionalDependentAPIsPending`. A Component at `Complete` with a non-zero count is running without some of its optional dependencies.
 * Each entry in `status.coreDependentAPIs`, `status.managementDependentAPIs` and `status.securityDependentAPIs` carries the `required` flag next to its `ready` status.
