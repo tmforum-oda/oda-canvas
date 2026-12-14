@@ -16,7 +16,8 @@ type: application
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
 
-version: 1.2.6
+version: 1.2.7-rc1
+# version: 1.2.7-rc1 - issue 664 - dependentapi-simple-operator 1.0.7: canvasInfoEndpoint, DependentAPI status records canvas-info failures, disabled canvas-info-service supported
 # version: 1.2.6     - December 2026 release: Component Registry, Keycloak-authorized dependency management, PDB Management Operator 1.1.0 and operator fixes
 # version: 1.2.6-rc10 - issue 672 - oda-crds 1.3.5 - component crd canvasSystemRole and controllerRole descriptions no longer say the role must come from the partyRole API
 # version: 1.2.6-rc9 - issue 656 - operator charts carry the oda.tmforum.org operator labels read by Canvas Portal v2
@@ -114,7 +115,7 @@ dependencies:
     repository: 'file://../api-operator-istio'
     condition: api-operator-istio.enabled
   - name: dependentapi-simple-operator
-    version: "1.0.6"
+    version: "1.0.7"
     repository: 'file://../dependentapi-simple-operator'
     condition: dependentapi-simple-operator.enabled
   - name: dependency-management-keycloak-authz
