@@ -147,7 +147,8 @@ rules:
       - "charts/component-operator/**"
     canvasSections:
       - component-operator
-    tags: "@UC002 or @UC013"
+    # UC007-F003 checks that only required DependentAPIs gate the Complete deployment status
+    tags: "@UC002 or @UC007-F003 or @UC013"
 
   - name: API Management operator (Istio)
     paths:

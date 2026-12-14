@@ -1,0 +1,22 @@
+apiVersion: v2
+name: productordercaptureandvalidation
+description: BDD test chart - the reference TMFC002-ProductOrderCaptureAndValidation ODA Component with a required DependentAPI that no ExposedAPI provides
+
+type: application
+
+version: 0.2.2
+# BDD test chart productordercaptureandvalidation-unresolved-dependent-API-v1, used by UC007-F003
+# (a required DependentAPI that can't be resolved keeps the Component at In-Progress-DepApi, issue 663).
+# It is the ProductOrderCaptureAndValidation chart 0.2.2 from
+# https://github.com/tmforum-oda/reference-example-components (commit be11fd0) with one change:
+# - templates/component-productordercaptureandvalidation.yaml replaces the coreFunction DependentAPIs with a
+#   single unresolvedresourcecatalog (TMF634) DependentAPI that leaves out the required flag, so it is
+#   required by default. Its specification URL is on the reserved example.invalid domain, so no ExposedAPI in
+#   the canvas matches it and it stays unresolved.
+#
+# version: 0.2.2 - Images moved to the tmforumodacanvas Docker Hub organization as 1.0.0 (issue 84)
+# version: 0.2.1 - Fixed TMF672 specification URL (issue 63)
+# version: 0.2.0 - Added product order processor backend and order metrics (#69); added architecture diagram to README
+# version: 0.1.0 - Initial version with TMF622 exposed API and TMF620/TMF637 dependent APIs
+
+appVersion: "1.0.0"
