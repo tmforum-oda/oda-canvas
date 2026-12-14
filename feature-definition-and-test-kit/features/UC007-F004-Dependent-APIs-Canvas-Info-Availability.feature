@@ -43,7 +43,9 @@ Feature: UC007-F004 Dependent APIs: Canvas info service availability
         And I should not see the 'downstreamproductinventory' DependentAPI resource on the 'poc-productordercaptureandvalidation' component
 
     Scenario: A resolved DependentAPI is ready straight away when the canvas info service is disabled
-        Given the 'poc' release has finished uninstalling
+        # Uninstall poc in case the previous scenario stopped before it did
+        Given the release 'poc' is not installed
+        And the 'poc' release has finished uninstalling
         And the Dependency Management operator has the canvas info service disabled
         When I install the 'productordercaptureandvalidation-v1' package as release 'poc'
         Then the 'downstreamproductcatalog' DependentAPI resource on the 'poc-productordercaptureandvalidation' component has a url and a service inventory sync of 'disabled'
