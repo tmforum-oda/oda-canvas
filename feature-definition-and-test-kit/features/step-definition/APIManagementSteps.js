@@ -401,8 +401,19 @@ Then('the Service Inventory has an entry for the {string} DependentAPI resource 
   assert.strictEqual(characteristic('url'), apiResource.status.depapiStatus.url, 'The Service Inventory entry should have the url of the DependentAPI');
 });
 
-// Puts the Canvas back after each UC007-F004 scenario, whether it passed or not
+// Puts the Canvas back after each UC007-F004 scenario, whether it passed or not.
+// Each restore is attempted even if the other one fails, so a failed operator
+// rollout cannot leave the canvas info service scaled down for later features.
 After({ tags: '@UC007-F004', timeout: 2 * ROLLOUT_TIMEOUT + 4 * KUBECTL_TIMEOUT }, function () {
-  restoreOperatorCanvasInfoEndpoint();
-  scaleCanvasInfo(1);
+  const errors = [];
+  for (const restore of [restoreOperatorCanvasInfoEndpoint, () => scaleCanvasInfo(1)]) {
+    try {
+      restore();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) {
+    throw new Error(`Restoring the Canvas after UC007-F004 failed: ${errors.map(e => e.message).join('; ')}`);
+  }
 });
