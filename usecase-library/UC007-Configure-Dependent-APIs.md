@@ -81,3 +81,30 @@ The Service Inventory payload for a dependent API with name `downstreamproductca
 	"@type": "Service"
 }
 ```
+## Optional dependent APIs
+
+A component specification can mark a dependent API as optional. For example, the TMFC012 Resource Inventory component lists TMF669, TMF632 and TMF673/674/675 as optional dependent APIs. The component works without them and uses them when they are available.
+
+To declare an optional dependent API, set `required: false` on the `dependentAPIs` entry of the Component:
+
+```yaml
+  coreFunction:
+    dependentAPIs:
+    - name: downstreamgeographicaddress
+      apiType: openapi
+      id: TMF673
+      required: false
+      specification:
+      - url: https://raw.githubusercontent.com/tmforum-apis/TMF673_GeographicAddress/master/TMF673-GeographicAddress-v4.0.0.swagger.json
+```
+
+The `required` flag is optional and defaults to `true`, so a dependent API without the flag is required. The Canvas handles the two kinds of dependent API as follows:
+
+* The Component Operator creates a DependentAPI resource for every dependent API, required or optional, and copies the `required` flag to its `spec.required`. The dependency operator resolves an optional dependent API in the same way as a required one.
+* Only the **required** dependent APIs hold the Component at the `In-Progress-DepApi` deployment status. Once every required dependent API is ready, the Component moves to `Complete`, even if some optional dependent APIs are not resolved.
+* The Component reports the optional dependent APIs that are not yet resolved in `status['summary/status'].optionalDependentAPIsPending`. A Component at `Complete` with a non-zero count is running without some of its optional dependencies.
+* Each entry in `status.coreDependentAPIs`, `status.managementDependentAPIs` and `status.securityDependentAPIs` carries the `required` flag next to its `ready` status.
+
+The component must handle a missing optional dependency. When the Service Inventory at `info.canvas.svc.cluster.local` returns no entry for an optional dependent API, the component runs without the functionality that depends on it.
+
+The [UC007-F003 Optional Dependent APIs](../feature-definition-and-test-kit/features/UC007-F003-Dependent-APIs-Optional-Dependent-APIs.feature) BDD feature tests this behaviour.
