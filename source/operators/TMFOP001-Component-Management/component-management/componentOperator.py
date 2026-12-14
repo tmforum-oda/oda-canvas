@@ -1067,7 +1067,10 @@ def normalize_apis(api_list: list, api_type: str = "exposed") -> list:
         "port",
     ]
 
-    keys_to_flatten = exposed_api_keys if api_type == "exposed" else common_keys
+    # dependentAPIs can be marked optional with `required: false` (issue #663)
+    dependent_api_keys = common_keys + ["required"]
+
+    keys_to_flatten = exposed_api_keys if api_type == "exposed" else dependent_api_keys
 
     for api_obj in api_list:
         if not isinstance(api_obj, dict):
@@ -1142,6 +1145,25 @@ def normalize_apis(api_list: list, api_type: str = "exposed") -> list:
             normalized_apis.append(entry)
 
     return normalized_apis
+
+
+def is_dependentapi_required(api: dict) -> bool:
+    """Return whether a dependent API is required.
+
+    The ``required`` flag of a dependentAPI is optional in the Component CRD. When it is
+    absent (or null) the dependent API is treated as required, so Components that don't
+    set the flag keep the behaviour they had before optional dependencies were supported.
+
+    Args:
+        api (dict): A dependentAPI entry: a normalized spec entry, a DependentAPI spec or a
+            Component status entry.
+
+    Returns:
+        bool: False only when ``required`` is explicitly set to false.
+    """
+    if not isinstance(api, dict):
+        return True
+    return api.get("required") is not False
 
 
 def safe_get(default_value, dictionary, *paths):
@@ -1348,6 +1370,11 @@ async def processDependentAPIs(
         else:
             # TODO[FH] implement check for update
             logw.info(f"TODO: Update DependentAPI {old_cr_name}")
+            # keep the required flag in the status in step with the spec, so that
+            # the status summary honours a changed flag (issue #663)
+            oldDependentAPI["required"] = is_dependentapi_required(
+                desired_by_cr_name[old_cr_name]
+            )
             dependentAPIChildren.append(oldDependentAPI)
 
     # Create new DependentAPIs
@@ -1539,8 +1566,8 @@ def constructDependentAPIResourcePayload(inDependentAPI, cr_name, segment=None):
     if "resources" in inDependentAPI:
         spec["resources"] = inDependentAPI["resources"]
 
-    if "required" in inDependentAPI:
-        spec["required"] = inDependentAPI["required"]
+    # always state the required flag on the DependentAPI (default true)
+    spec["required"] = is_dependentapi_required(inDependentAPI)
 
     spec["specification"] = inDependentAPI.get("specification")
     DependentAPIResource["spec"] = spec
@@ -1816,6 +1843,7 @@ async def createDependentAPIResource(
         "name": DependentAPIResource["metadata"]["name"],
         "uid": dependentAPIObj["metadata"]["uid"],
         "ready": dependentAPIReadyStatus,
+        "required": is_dependentapi_required(inDependentAPI),
     }
     return returnDependentAPIObject
 
@@ -2228,9 +2256,6 @@ async def summary(meta, spec, status, body, namespace, labels, name, **kwargs):
     del meta, spec, namespace, labels, name, kwargs
 
     coreAPIsummary = ""
-    coreDependentAPIsummary = ""
-    managementDependentAPIsummary = ""
-    securityDependentAPIsummary = ""
     securitySecretsManagementSummary = ""
     managementAPIsummary = ""
     securityAPIsummary = ""
@@ -2239,6 +2264,7 @@ async def summary(meta, spec, status, body, namespace, labels, name, **kwargs):
     countOfDesiredAPIs = 0
     countOfDesiredDependentAPIs = 0
     countOfCompleteDependentAPIs = 0
+    countOfPendingOptionalDependentAPIs = 0
     countOfDesiredSecretsManagements = 0
     countOfCompleteSecretsManagements = 0
     if "coreAPIs" in status.keys():
@@ -2251,40 +2277,29 @@ async def summary(meta, spec, status, body, namespace, labels, name, **kwargs):
                 if "ready" in api.keys():
                     if api["ready"] == True:
                         countOfCompleteAPIs = countOfCompleteAPIs + 1
-    if "coreDependentAPIs" in status.keys():
-        countOfDesiredDependentAPIs = countOfDesiredDependentAPIs + len(
-            status["coreDependentAPIs"]
-        )
-        for depapi in status["coreDependentAPIs"]:
-            if "url" in depapi.keys():
-                coreDependentAPIsummary = coreDependentAPIsummary + depapi["url"] + " "
-                if "ready" in depapi.keys():
-                    if depapi["ready"] == True:
-                        countOfCompleteDependentAPIs = countOfCompleteDependentAPIs + 1
-    if "managementDependentAPIs" in status.keys():
-        countOfDesiredDependentAPIs = countOfDesiredDependentAPIs + len(
-            status["managementDependentAPIs"]
-        )
-        for depapi in status["managementDependentAPIs"]:
-            if "url" in depapi.keys():
-                managementDependentAPIsummary = (
-                    managementDependentAPIsummary + depapi["url"] + " "
+    dependentAPIsummaries = {
+        "coreDependentAPIs": "",
+        "managementDependentAPIs": "",
+        "securityDependentAPIs": "",
+    }
+    for status_key in dependentAPIsummaries:
+        for depapi in status.get(status_key) or []:
+            depapi_ready = depapi.get("ready") == True
+            if depapi.get("url"):
+                dependentAPIsummaries[status_key] += depapi["url"] + " "
+            # Only required DependentAPIs gate the Complete deployment status.
+            # Optional ones (required: false) are counted separately (issue #663).
+            if is_dependentapi_required(depapi):
+                countOfDesiredDependentAPIs = countOfDesiredDependentAPIs + 1
+                if "url" in depapi.keys() and depapi_ready:
+                    countOfCompleteDependentAPIs = countOfCompleteDependentAPIs + 1
+            elif not depapi_ready:
+                countOfPendingOptionalDependentAPIs = (
+                    countOfPendingOptionalDependentAPIs + 1
                 )
-                if "ready" in depapi.keys():
-                    if depapi["ready"] == True:
-                        countOfCompleteDependentAPIs = countOfCompleteDependentAPIs + 1
-    if "securityDependentAPIs" in status.keys():
-        countOfDesiredDependentAPIs = countOfDesiredDependentAPIs + len(
-            status["securityDependentAPIs"]
-        )
-        for depapi in status["securityDependentAPIs"]:
-            if "url" in depapi.keys():
-                securityDependentAPIsummary = (
-                    securityDependentAPIsummary + depapi["url"] + " "
-                )
-                if "ready" in depapi.keys():
-                    if depapi["ready"] == True:
-                        countOfCompleteDependentAPIs = countOfCompleteDependentAPIs + 1
+    coreDependentAPIsummary = dependentAPIsummaries["coreDependentAPIs"]
+    managementDependentAPIsummary = dependentAPIsummaries["managementDependentAPIs"]
+    securityDependentAPIsummary = dependentAPIsummaries["securityDependentAPIs"]
     if "securitySecretsManagement" in status.keys():
         sman = status["securitySecretsManagement"]
         if sman != {}:
@@ -2328,6 +2343,7 @@ async def summary(meta, spec, status, body, namespace, labels, name, **kwargs):
     status_summary["managementAPIsummary"] = managementAPIsummary
     status_summary["securityAPIsummary"] = securityAPIsummary
     status_summary["developerUIsummary"] = developerUIsummary
+    status_summary["optionalDependentAPIsPending"] = countOfPendingOptionalDependentAPIs
     logw.info(
         f"Creating summary - completed API count{str(countOfCompleteAPIs)}/{str(countOfDesiredAPIs)}"
     )
