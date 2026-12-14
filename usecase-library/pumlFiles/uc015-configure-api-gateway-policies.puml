@@ -1,0 +1,20 @@
+@startuml
+participant "Component\nManagement\nOperator" as ComponentOperator
+entity ExposedAPI
+participant "API Management\nOperator\n(APISIX / Kong)" as APIOperator
+participant "Gateway Policies\n(ApisixPluginConfig /\nKongPlugin)" as Policies
+participant "Gateway Route\n(ApisixRoute / HTTPRoute)" as Route
+
+== Configure Gateway Policies ==
+ComponentOperator -> ExposedAPI: create with gatewayConfiguration\n(rateLimit, apiKeyVerification, CORS, quota)
+ExposedAPI -> APIOperator: on.create / on.update
+APIOperator -> Policies: create rate-limiting & authentication plugins\n(limit-req + key-auth / rate-limit + apiauthentication)
+APIOperator -> Route: create route referencing gateway plugins
+APIOperator -> ExposedAPI: update status (apiStatus.url, implementation.ready)
+
+== Remove Gateway Policies ==
+ComponentOperator -> ExposedAPI: delete
+ExposedAPI -> APIOperator: on.delete
+APIOperator -> Policies: delete ApisixPluginConfig / KongPlugin resources
+APIOperator -> Route: delete route
+@enduml
