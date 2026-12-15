@@ -46,6 +46,8 @@ The Component Management operator splits each `Component` into sub-resources: `E
 
 ![ODA Canvas operators: the Component Management operator creates the sub-resources of each Component, and every other operator watches one custom resource and configures a system such as Istio, Keycloak, Vault or Kafka](canvas-operators.svg)
 
+[Open the interactive version](https://tmforum-oda.github.io/oda-ca-docs/diagrams/canvas-operators.html), where you can select a box to see the source code it is based on.
+
 The ODA Reference implementation contains Operators that can manage the **Component**, **ExposedAPI** and other resources. The [Custom Resource Definitions](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/) (CRDs) that these operators manage are installed as part of the [canvas installation](../../installation/README.md). 
 
 The ODA Component YAML files are created by following the instructions in [tmforum-oda/oda-ca-docs/ODAComponentDesignGuidelines](https://github.com/tmforum-oda/oda-ca-docs/blob/main/ODAComponentDesignGuidelines.md).
