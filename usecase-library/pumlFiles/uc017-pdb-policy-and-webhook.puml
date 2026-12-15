@@ -1,0 +1,20 @@
+@startuml
+participant "Platform Admin" as Admin
+participant "Admission\nWebhook" as Webhook
+entity AvailabilityPolicy as Policy
+entity Deployment
+participant "PDB Management\nOperator" as PDBOperator
+entity PodDisruptionBudget as PDB
+
+== Policy Validation ==
+Admin -> Webhook: create/update AvailabilityPolicy\n(availabilityClass, enforcement, priority, selector)
+Webhook -> Webhook: validate class, enforcement mode,\npriority (0-1000), selectors & custom PDB fields
+Webhook --> Admin: admit (with warnings on update) or reject
+
+== Policy-Driven PDB Reconciliation ==
+Admin -> Policy: persist admitted AvailabilityPolicy
+Deployment -> PDBOperator: reconcile matching Deployment (replicas >= 2)
+PDBOperator -> Policy: resolve highest-priority matching policy
+PDBOperator -> PDBOperator: apply strict / flexible / advisory precedence
+PDBOperator -> PDB: create or update <deployment>-pdb
+@enduml
