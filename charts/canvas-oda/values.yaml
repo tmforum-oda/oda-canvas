@@ -19,8 +19,10 @@ global:
     # -- Name of the certificate and webhook |
     appName: "compcrdwebhook"
   hookImages:
-    kubectl: bitnamilegacy/kubectl:latest
-    kubectlCurl: tmforumodacanvas/baseimage-kubectl-curl:1.30.5
+    # Both point to the project's kubectl image (baseimages/kubectl-curl). Keep
+    # its kubectl version within one minor version of the Kubernetes version CI tests
+    kubectl: tmforumodacanvas/baseimage-kubectl-curl:1.35.8-issue721
+    kubectlCurl: tmforumodacanvas/baseimage-kubectl-curl:1.35.8-issue721
     busybox: busybox:1.35
 
 preqrequisitechecks:
