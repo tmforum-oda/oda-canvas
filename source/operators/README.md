@@ -38,6 +38,13 @@ The status means:
 * **Experimental**: being designed and built, often in its own repository. Its interfaces may change.
 * **Planned**: on the roadmap, with a description of the operator but no implementation yet.
 
+## How the operators work together
+
+Each operator watches one type of Kubernetes custom resource and configures a system in the Canvas to match it. The diagram shows, for each operator, the custom resource it watches (on its left) and what it configures (on its right).
+
+The Component Management operator splits each `Component` into sub-resources: `ExposedAPI`, `DependentAPI`, `IdentityConfig`, `PublishedNotification`, `SubscribedNotification` and `SecretsManagement`. The operator for each sub-resource reports its status back to the `Component`. The other custom resources come from component Helm charts or from platform policy. TMFOP006, TMFOP009 and TMFOP012 are developed in their own repositories.
+
+![ODA Canvas operators: the Component Management operator creates the sub-resources of each Component, and every other operator watches one custom resource and configures a system such as Istio, Keycloak, Vault or Kafka](canvas-operators.svg)
 
 The ODA Reference implementation contains Operators that can manage the **Component**, **ExposedAPI** and other resources. The [Custom Resource Definitions](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/) (CRDs) that these operators manage are installed as part of the [canvas installation](../../installation/README.md). 
 
