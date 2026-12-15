@@ -157,6 +157,58 @@ def test_unresolved_required_in_management_segment_blocks_complete():
     assert result["optionalDependentAPIsPending"] == 1
 
 
+# A component-only Component, like the UC007-F003 test charts: no exposed APIs in
+# any segment and no partyrole or userrolesandpermissions API, so identity config
+# is done as soon as the Keycloak client exists.
+COMPONENT_ONLY_STATUS = {
+    "coreAPIs": [],
+    "managementAPIs": [],
+    "securityAPIs": [],
+    "identityConfig": {"identityProvider": "Keycloak", "listenerRegistered": False},
+    "securitySecretsManagement": {},
+}
+
+
+def run_component_only_summary(**dependent_apis):
+    status = copy.deepcopy(COMPONENT_ONLY_STATUS)
+    status.update(dependent_apis)
+    return asyncio.run(
+        summary(
+            meta={},
+            spec={},
+            status=status,
+            body=BODY,
+            namespace="components",
+            labels={},
+            name="test-comp",
+        )
+    )
+
+
+def test_component_only_with_unresolved_optional_dependent_api_is_complete():
+    result = run_component_only_summary(
+        coreDependentAPIs=[depapi("opt-optionalresourcecatalog-v4", required=False)]
+    )
+    assert result["deployment_status"] == "Complete"
+    assert result["optionalDependentAPIsPending"] == 1
+
+
+def test_component_only_with_unresolved_required_dependent_api_waits():
+    result = run_component_only_summary(
+        coreDependentAPIs=[depapi("req-unresolvedresourcecatalog-v4")]
+    )
+    assert result["deployment_status"] == "In-Progress-DepApi"
+    assert result["optionalDependentAPIsPending"] == 0
+
+
+def test_component_only_waits_for_identity_config():
+    result = run_component_only_summary(
+        identityConfig={"identityProvider": "Not set"},
+        coreDependentAPIs=[depapi("opt-optionalresourcecatalog-v4", required=False)],
+    )
+    assert result["deployment_status"] != "Complete"
+
+
 def test_is_dependentapi_required_defaults():
     assert is_dependentapi_required({}) is True
     assert is_dependentapi_required({"required": None}) is True
