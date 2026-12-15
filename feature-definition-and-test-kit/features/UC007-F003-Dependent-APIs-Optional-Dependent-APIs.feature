@@ -11,9 +11,15 @@ Feature: UC007-F003 Dependent APIs: Optional Dependent APIs
     # are not yet resolved in status['summary/status'].optionalDependentAPIsPending.
 
     Scenario: A Component with an unresolvable optional dependent API reaches Complete
-        # Free the single CI node first: UC007-F002 leaves poc installed, and an earlier F003 run
-        # may have left opt or req behind. Each is a full product order component.
-        Given the release 'poc' is not installed
+        # Free the single CI node first: UC007-F002 leaves r-cat, inv and poc installed, and an earlier
+        # F003 scenario may have left opt or req behind. Each is a full component, and the node runs out
+        # of CPU with four of them. No later feature uses r-cat, inv or poc: UC013-F001 resolves its
+        # catalog dependency through ctk.
+        Given the release 'r-cat' is not installed
+        And the 'r-cat' release has finished uninstalling
+        And the release 'inv' is not installed
+        And the 'inv' release has finished uninstalling
+        And the release 'poc' is not installed
         And the 'poc' release has finished uninstalling
         And the release 'opt' is not installed
         And the 'opt' release has finished uninstalling
@@ -27,9 +33,15 @@ Feature: UC007-F003 Dependent APIs: Optional Dependent APIs
         And the 'opt' release has finished uninstalling
 
     Scenario: A Component with an unresolvable required dependent API stays at In-Progress-DepApi
-        # Free the single CI node first: UC007-F002 leaves poc installed, and an earlier F003 run
-        # may have left opt or req behind. Each is a full product order component.
-        Given the release 'poc' is not installed
+        # Free the single CI node first: UC007-F002 leaves r-cat, inv and poc installed, and an earlier
+        # F003 scenario may have left opt or req behind. Each is a full component, and the node runs out
+        # of CPU with four of them. No later feature uses r-cat, inv or poc: UC013-F001 resolves its
+        # catalog dependency through ctk.
+        Given the release 'r-cat' is not installed
+        And the 'r-cat' release has finished uninstalling
+        And the release 'inv' is not installed
+        And the 'inv' release has finished uninstalling
+        And the release 'poc' is not installed
         And the 'poc' release has finished uninstalling
         And the release 'opt' is not installed
         And the 'opt' release has finished uninstalling
