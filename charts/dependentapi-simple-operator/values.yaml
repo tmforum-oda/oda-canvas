@@ -1,6 +1,6 @@
 image: tmforumodacanvas/dependentapi-simple-operator
 version: 1.0.3
-prereleaseSuffix: issue664
+prereleaseSuffix: 
 imagePullPolicy: IfNotPresent
 loglevel: '20'
 componentRegistryUrl: http://canvas-compreg.canvas.svc.cluster.local

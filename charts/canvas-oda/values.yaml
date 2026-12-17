@@ -217,7 +217,7 @@ dependentapi-simple-operator:
   enabled: true
   image: tmforumodacanvas/dependentapi-simple-operator
   version: 1.0.3
-  prereleaseSuffix: issue664
+  prereleaseSuffix: 
 
   imagePullPolicy: IfNotPresent
   loglevel: '20'
