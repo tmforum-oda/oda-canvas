@@ -418,7 +418,7 @@ Then('I can query the {string} spec version of the {string} component', {timeout
  *
  * @param {string} releaseName - The release name of the package to be uninstalled.
  */
-Given('the release {string} is not installed', async function (releaseName) {
+Given('the release {string} is not installed', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (releaseName) {
   await packageManagerUtils.uninstallPackage(releaseName, NAMESPACE)
 });
 
@@ -427,7 +427,7 @@ Given('the release {string} is not installed', async function (releaseName) {
  *
  * @param {string} releaseName - The release name of the package to be uninstalled.
  */
-Given('the release {string} is uninstalled', async function (releaseName) {
+Given('the release {string} is uninstalled', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (releaseName) {
   await packageManagerUtils.uninstallPackage(releaseName, NAMESPACE)
 });
 
@@ -436,7 +436,7 @@ Given('the release {string} is uninstalled', async function (releaseName) {
  *
  * @param {string} releaseName - The release name to uninstall.
  */
-Given('I uninstall the release {string}', async function (releaseName) {
+Given('I uninstall the release {string}', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (releaseName) {
   console.log(`Uninstalling release '${releaseName}'...`);
   await packageManagerUtils.uninstallPackage(releaseName, NAMESPACE);
 });
@@ -447,7 +447,7 @@ Given('I uninstall the release {string}', async function (releaseName) {
  * @param {string} releaseName - The release name to uninstall.
  * @param {string} namespace - The name of the namespace.
  */
-Given('I uninstall the release {string} from namespace {string}', async function (releaseName, namespace) {
+Given('I uninstall the release {string} from namespace {string}', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (releaseName, namespace) {
   console.log(`Uninstalling release '${releaseName}' from namespace '${namespace}'...`);
   await packageManagerUtils.uninstallPackage(releaseName, namespace);
 });
@@ -762,4 +762,42 @@ Then('the sub-resources of the {string} component should be owned by the compone
   }
   assert.ok(subResources.length > 0, `The '${componentName}' component should have sub-resources`);
   console.log(`✅ ${subResources.length} sub-resources are owned by the '${componentName}' component`);
+});
+
+/**
+ * Delete a Component resource directly, without uninstalling its package.
+ *
+ * @param {string} componentName - The name of the Component.
+ */
+When('I delete the {string} component', async function (componentName) {
+  const namespace = global.namespace || NAMESPACE;
+  await resourceInventoryUtils.deleteComponentResource(componentName, namespace);
+});
+
+/**
+ * Watch a Component that is being deleted until it has gone. Assert that while it remains its
+ * deployment status becomes the given status, and that by the time it has gone none of its
+ * sub-resources (ExposedAPIs, DependentAPIs, IdentityConfig, SecretsManagement) is left: the
+ * Component is removed only once its clean-up is complete.
+ *
+ * @param {string} componentName - The name of the Component.
+ * @param {string} deploymentStatus - The deployment status expected while it is being deleted.
+ */
+Then('the {string} component should have a deployment status of {string} until its sub-resources are deleted', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (componentName, deploymentStatus) {
+  const namespace = global.namespace || NAMESPACE;
+  const startTime = performance.now();
+  const seenStatuses = new Set();
+  let componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+  while (componentResource) {
+    assert.ok(performance.now() - startTime < UNINSTALL_TIMEOUT, `The '${componentName}' component should be deleted within ${UNINSTALL_TIMEOUT} milliseconds`);
+    const status = componentResource.status?.['summary/status']?.deployment_status;
+    if (status) seenStatuses.add(status);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+  }
+  const remaining = (await resourceInventoryUtils.getComponentSubResources(componentName, namespace))
+    .map(resource => `${resource.kind}/${resource.metadata.name}`);
+  assert.deepStrictEqual(remaining, [], `The '${componentName}' component should be removed only after its sub-resources, but these remain: ${remaining.join(', ')}`);
+  assert.ok(seenStatuses.has(deploymentStatus), `The '${componentName}' component should have a deployment status of '${deploymentStatus}' while it was being deleted, but had: ${[...seenStatuses].join(', ')}`);
+  console.log(`✅ The '${componentName}' component was '${deploymentStatus}' and was removed after its sub-resources`);
 });

@@ -105,7 +105,7 @@ SUMMARY_STATUS_KEY = "summary/status"
 # IdentityConfig, SecretsManagement) with kopf.on.event only, and kopf removes its finalizer from any
 # object it watches without a deletion handler. With the shared name it would strip the finalizer
 # that the child's own operator needs to run its deletion handler, and fight that operator over it.
-# This operator has no deletion handlers, so it never adds this finalizer.
+# The operator adds this finalizer to Components only, for its componentDeleted handler.
 OPERATOR_FINALIZER = "oda.tmforum.org/component-operator"
 
 
@@ -2009,6 +2009,10 @@ CHILD_TYPES = (
     ),
 )
 DEPLOYMENT_COMPLETE = "Complete"
+# The deployment_status of a Component that is being deleted, until all its children are deleted.
+DEPLOYMENT_DELETING = "Deleting"
+# How often a Component that is being deleted checks whether its children have been deleted.
+CHILD_DELETE_POLL_SECONDS = 5
 
 
 def belongsToComponent(child: dict, component: dict) -> bool:
@@ -2525,3 +2529,80 @@ async def createSubscribedNotificationResource(
         )
 
     return returnSubscribedNotificationObject
+
+
+@kopf.on.delete(GROUP, VERSION, COMPONENTS_PLURAL)
+async def componentDeleted(body, namespace, name, **kwargs):
+    """Handler that keeps a deleted Component until all its children have been deleted.
+
+    It sets the deployment_status of the Component to Deleting, deletes each child that belongs to
+    the Component (see belongsToComponent): the children the Component operator created from the
+    Component spec and the children packaged separately in the component's Helm chart. Each child's
+    own operator then cleans up (API gateway routes, identity platform clients, dependencies, secrets)
+    before the child goes. The handler retries until no child is left, and only then does kopf remove
+    the operator's finalizer, so the Component disappears only when its clean-up is complete. A child
+    whose clean-up fails holds the Component in Deleting, which shows that something needs fixing.
+
+    Without this, Kubernetes would delete the Component straight away and its children afterwards
+    (background cascading deletion), so the Component would be gone before its clean-up was done.
+
+    Args:
+        * body (Dict): The entire yaml component envelope
+        * namespace (String): The namespace for the component
+        * name (String): The name of the component
+
+    Returns:
+        None, once all the children have been deleted.
+
+    Raises:
+        kopf.TemporaryError: while any child remains, so that kopf calls the handler again.
+
+    :meta public:
+    """
+    logw = LogWrapper(handler_name="componentDeleted", function_name="componentDeleted")
+    logw.set(component_name=quick_get_comp_name(body), resource_name=name)
+    custom_objects_api = kubernetes.client.CustomObjectsApi()
+    _deployment_status_locks.pop((namespace, name), None)
+
+    if (
+        safe_get(None, body, "status", SUMMARY_STATUS_KEY, "deployment_status")
+        != DEPLOYMENT_DELETING
+    ):
+        try:
+            custom_objects_api.patch_namespaced_custom_object(
+                GROUP,
+                VERSION,
+                namespace,
+                COMPONENTS_PLURAL,
+                name,
+                {
+                    "status": {
+                        SUMMARY_STATUS_KEY: {"deployment_status": DEPLOYMENT_DELETING}
+                    }
+                },
+            )
+            logw.info(f"Deployment status {DEPLOYMENT_DELETING}")
+        except ApiException as e:
+            if e.status == HTTP_NOT_FOUND:
+                return None
+            logw.warning(f"Could not set the deployment status to Deleting: {e}")
+
+    children = listChildren(logw, namespace)
+    remaining = []
+    for child_type in CHILD_TYPES:
+        for child in children.get(child_type.kind, []):
+            if not belongsToComponent(child, body):
+                continue
+            child_name = child["metadata"]["name"]
+            remaining.append(f"{child_type.kind}/{child_name}")
+            if not safe_get(None, child, "metadata", "deletionTimestamp"):
+                await deleteChildResource(
+                    logw, child_type.plural, child_type.version, namespace, child_name
+                )
+    if remaining:
+        raise kopf.TemporaryError(
+            f"Waiting for {len(remaining)} children to be deleted: {', '.join(remaining)}",
+            delay=CHILD_DELETE_POLL_SECONDS,
+        )
+    logw.info("All children deleted")
+    return None

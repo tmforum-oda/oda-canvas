@@ -36,6 +36,8 @@ It can also include updates to the Observability, Identity or Secrets metadata e
 
 The component deletion should clean-up all the resources created during the installation of the component. If any of the clean-up processes fail, the component deletion should be cancelled.
 
+When the Component resource is deleted, the Component Operator sets its status to 'Deleting' and deletes each of its sub-resources, whether it created them from the Component resource or they were packaged separately. Each sub-resource's operator cleans up (API gateway routes, identity platform clients, dependencies, secrets). The Component is kept until all of its sub-resources have been deleted, so it disappears only when the clean-up is complete. A sub-resource whose clean-up fails holds the Component in 'Deleting'.
+
 ![manage-components-uninstall](./pumlFiles/manage-components-uninstall.svg)
 [plantUML code](pumlFiles/manage-components-uninstall.puml)
 

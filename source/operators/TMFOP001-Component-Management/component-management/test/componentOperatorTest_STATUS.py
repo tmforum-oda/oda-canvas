@@ -834,3 +834,95 @@ def test_identity_handler_leaves_an_adopted_identity_config_alone():
     api = RecordingApi(existing=adopted)
     assert run_identity_handler(make_component(), api) is None
     assert api.writes == []
+
+
+# ------------------------------ deleting a Component ------------------------------ #
+
+
+def run_delete(component, children):
+    """Run the componentDeleted handler against a fake API; return the result (or the exception) and the API."""
+    api = mock.MagicMock()
+    api.list_namespaced_custom_object.side_effect = (
+        lambda group, version, namespace, plural: {
+            "items": children.get(
+                next(t.kind for t in co.CHILD_TYPES if t.plural == plural), []
+            )
+        }
+    )
+    with mock.patch.object(co.kubernetes.client, "CustomObjectsApi", return_value=api):
+        try:
+            result = asyncio.run(
+                co.componentDeleted(
+                    body=component, namespace="components", name=COMPONENT_NAME
+                )
+            )
+        except co.kopf.TemporaryError as e:
+            result = e
+    return result, api
+
+
+def deleting_component():
+    component = make_component()
+    component["metadata"]["deletionTimestamp"] = "2026-12-17T10:00:00Z"
+    component["status"] = {"summary/status": {"deployment_status": "Complete"}}
+    return component
+
+
+def test_deleting_component_sets_deleting_and_deletes_every_child():
+    children = all_ready_children()
+    children["ExposedAPI"].append(child("pc-catalog"))  # packaged separately
+    children["ExposedAPI"].append(child("other-api", component="other-component"))
+    result, api = run_delete(deleting_component(), children)
+
+    assert isinstance(result, co.kopf.TemporaryError)
+    api.patch_namespaced_custom_object.assert_called_once_with(
+        "oda.tmforum.org",
+        "v1",
+        "components",
+        "components",
+        COMPONENT_NAME,
+        {"status": {"summary/status": {"deployment_status": "Deleting"}}},
+    )
+    deleted = sorted(
+        (c.kwargs["plural"], c.kwargs["name"])
+        for c in api.delete_namespaced_custom_object.call_args_list
+    )
+    assert deleted == sorted(
+        [
+            ("exposedapis", CORE_API),
+            ("exposedapis", METRICS_API),
+            ("exposedapis", "pc-catalog"),
+            ("identityconfigs", COMPONENT_NAME),
+            ("dependentapis", CORE_DEPAPI),
+        ]
+    )
+
+
+def test_deleting_component_waits_for_children_already_being_deleted():
+    terminating = child(CORE_API, owner_uid=COMPONENT_UID)
+    terminating["metadata"]["deletionTimestamp"] = "2026-12-17T10:00:01Z"
+    component = deleting_component()
+    component["status"] = {"summary/status": {"deployment_status": "Deleting"}}
+    result, api = run_delete(component, {"ExposedAPI": [terminating]})
+
+    assert isinstance(result, co.kopf.TemporaryError)
+    assert CORE_API in str(result)
+    api.delete_namespaced_custom_object.assert_not_called()
+    api.patch_namespaced_custom_object.assert_not_called()
+
+
+def test_deleting_component_is_released_when_no_children_remain():
+    others = {"ExposedAPI": [child("other-api", component="other-component")]}
+    result, api = run_delete(deleting_component(), others)
+    assert result is None
+    api.delete_namespaced_custom_object.assert_not_called()
+
+
+def test_status_is_not_recalculated_while_deleting():
+    component = deleting_component()
+    component["status"] = {"summary/status": {"deployment_status": "Deleting"}}
+    children = all_ready_children()
+    children["ExposedAPI"].append(child("pc-catalog"))
+    result, api = run_update(component, children)
+    assert result is None
+    api.patch_namespaced_custom_object.assert_not_called()

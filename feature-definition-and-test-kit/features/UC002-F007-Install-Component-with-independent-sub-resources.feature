@@ -67,3 +67,12 @@ Feature: UC002-F007 Install a component with its sub-resources packaged as separ
         And I should not see the 'downstreamproductcatalog' DependentAPI resource on the 'ind-productcatalogmanagement' component
         And the client 'ind-productcatalogmanagement' should be removed from the Identity Platform
         And I should not see the 'ind-productcatalogmanagement' component after 'ind' release uninstall
+
+    Scenario: Deleting the component keeps it until its sub-resources are deleted
+        Given the release 'ind' is not installed
+        And I install the 'productcatalog-independent-subresources-v1' package as release 'ind'
+        And the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+        When I delete the 'ind-productcatalogmanagement' component
+        Then the 'ind-productcatalogmanagement' component should have a deployment status of 'Deleting' until its sub-resources are deleted
+        And the client 'ind-productcatalogmanagement' should be removed from the Identity Platform
+        And the release 'ind' is uninstalled
