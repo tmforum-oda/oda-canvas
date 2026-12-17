@@ -31,3 +31,6 @@ canvas-portal-v2/frontend/dist/
 # Python bytecode 
 **/__pycache__/
 *.pyc
+
+# Archify diagram working folders
+.archify/
