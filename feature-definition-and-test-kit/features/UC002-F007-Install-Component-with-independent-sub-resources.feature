@@ -40,6 +40,18 @@ Feature: UC002-F007 Install a component with its sub-resources packaged as separ
         Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
         Then the 'ind-productcatalogmanagement' component status should not repeat the status of its sub-resources
 
+    Scenario: Upgrading the component adds a separately packaged ExposedAPI
+        Given a baseline 'productcatalog-independent-subresources-v1' package installed as release 'ind'
+        When I upgrade the 'productcatalog-independent-subresources-enhanced-v1' package as release 'ind'
+        Then I should see the 'promotionmanagement' ExposedAPI resource on the 'ind-productcatalogmanagement' component with an implementation ready status on the Service Mesh or Gateway
+        And the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+
+    Scenario: Upgrading the component removes a separately packaged ExposedAPI
+        Given a baseline 'productcatalog-independent-subresources-enhanced-v1' package installed as release 'ind'
+        When I upgrade the 'productcatalog-independent-subresources-v1' package as release 'ind'
+        Then I should not see the 'promotionmanagement' ExposedAPI resource on the 'ind-productcatalogmanagement' component
+        And the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+
     Scenario: Uninstalling the component removes its separately packaged sub-resources
         Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
         When I uninstall the release 'ind'

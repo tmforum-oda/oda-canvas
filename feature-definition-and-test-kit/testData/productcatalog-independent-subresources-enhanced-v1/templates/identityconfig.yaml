@@ -1,0 +1,16 @@
+{{- /*
+The IdentityConfig is named after the Component, like the one the Component operator creates from a
+Component spec, so the identity platform client has the same name either way.
+*/}}
+apiVersion: oda.tmforum.org/v1
+kind: IdentityConfig
+metadata:
+  name: {{.Release.Name}}-{{.Values.component.name}}
+  labels:
+    oda.tmforum.org/componentName: {{.Release.Name}}-{{.Values.component.name}}
+spec:
+  canvasSystemRole: {{ .Values.security.canvasSystemRole }}
+  permissionSpecificationSetAPI:
+    implementation: {{.Release.Name}}-permissionspecapi
+    path: /{{.Release.Name}}-{{.Values.component.name}}/rolesAndPermissionsManagement/v5
+    port: 8080
