@@ -21,6 +21,11 @@ API_PLURAL = "exposedapis"
 HTTP_NOT_FOUND = 404
 HTTP_CONFLICT = 409
 
+# A provider may not be registered yet when a DependentAPI arrives together with
+# the ExposedAPI that provides it (for example both packaged in the same chart).
+# Retry for a short while before giving up until the DependentAPI next changes.
+NO_PROVIDER_RETRY_DELAY_SECONDS = 15
+
 
 # https://kopf.readthedocs.io/en/stable/install/
 
@@ -250,8 +255,12 @@ async def dependentApiCreate(
     # Dummy implementation set dummy url and ready status
     if not implementationReady(body):  # avoid recursion
         url = get_depapi_url(logw, name, namespace)
-        if url != None:
-            setDependentAPIStatus(logw, namespace, name, url)
+        if url is None:
+            raise kopf.TemporaryError(
+                f"No provider found yet for DependentAPI {name}",
+                delay=NO_PROVIDER_RETRY_DELAY_SECONDS,
+            )
+        setDependentAPIStatus(logw, namespace, name, url)
 
 
 @logwrapper
