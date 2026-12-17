@@ -1,0 +1,20 @@
+@startuml
+participant "Component\nManagement\nOperator" as ComponentOperator
+entity ExposedAPI
+participant "API Management\nOperator\n(APISIX / Kong)" as APIOperator
+participant "API Gateway\n(ApisixRoute / HTTPRoute)" as Gateway
+participant "Component\nImplementation" as Component
+
+== Create Gateway Route ==
+ComponentOperator -> ExposedAPI: create (from Component exposedAPIs)
+ExposedAPI -> APIOperator: on.create / on.update
+APIOperator -> Gateway: create or update ApisixRoute / HTTPRoute
+APIOperator -> Gateway: query external endpoint URL
+APIOperator -> Component: verify implementation readiness
+APIOperator -> ExposedAPI: update status (apiStatus.url, implementation.ready)
+
+== Delete Gateway Route ==
+ComponentOperator -> ExposedAPI: delete (on Component uninstall/update)
+ExposedAPI -> APIOperator: on.delete
+APIOperator -> Gateway: delete ApisixRoute / HTTPRoute
+@enduml
