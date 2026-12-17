@@ -386,6 +386,12 @@ async def identityConfig(
 
     # del unused-arguments for linting
     del meta, status, old, new, labels, kwargs
+    if not safe_get(None, spec, "securityFunction", "canvasSystemRole"):
+        logw.info(
+            "The Component spec declares no securityFunction.canvasSystemRole: "
+            "an IdentityConfig, if the component has one, is packaged in its Helm chart"
+        )
+        return None
 
     try:
         # check if the identityConfig resource already exists
@@ -414,6 +420,26 @@ async def identityConfig(
                 raise kopf.TemporaryError(e)
 
         if identityConfig:
+            this_component = {
+                "metadata": {
+                    "ownerReferences": [
+                        {
+                            "kind": "Component",
+                            "uid": safe_get(None, body, "metadata", "uid"),
+                        }
+                    ]
+                }
+            }
+            if isStaleChild(identityConfig, this_component):
+                raise kopf.TemporaryError(
+                    f"IdentityConfig {identityConfigName} from an earlier Component is still being deleted.",
+                    delay=CHILD_REPLACE_RETRY_DELAY_SECONDS,
+                )
+            if not componentOwnerUids(identityConfig):
+                logw.info(
+                    "IdentityConfig is packaged in the component's Helm chart: leaving it unchanged"
+                )
+                return None
             # compare existing identityConfig and Patch resource if it has changed
             resourceChanged = False
             if (
@@ -1133,17 +1159,25 @@ def isStaleChild(existing: dict, resource: dict) -> bool:
     meta = existing.get("metadata") or {}
     if meta.get("deletionTimestamp"):
         return True
-
-    def componentOwners(m):
-        return {
-            owner.get("uid")
-            for owner in m.get("ownerReferences") or []
-            if owner.get("kind") == "Component"
-        }
-
-    wanted = componentOwners(resource.get("metadata") or {})
-    current = componentOwners(meta)
+    wanted = componentOwnerUids(resource)
+    current = componentOwnerUids(existing)
     return bool(wanted and current and not (wanted & current))
+
+
+def componentOwnerUids(resource: dict) -> set:
+    """The uids of the Components a resource has an owner reference to.
+
+    A child that the Component operator created has one. A child packaged separately in the
+    component's Helm chart (ADR-0022) has none: it belongs to its Component through its
+    oda.tmforum.org/componentName label.
+
+    :meta private:
+    """
+    return {
+        owner.get("uid")
+        for owner in safe_get([], resource, "metadata", "ownerReferences") or []
+        if owner.get("kind") == "Component"
+    }
 
 
 async def getChildResource(logw: LogWrapper, plural, version, namespace, name):
@@ -1890,11 +1924,17 @@ def expectedDependentAPIs(spec: dict, component_name: str) -> set:
 
 
 def expectedIdentityConfigs(spec: dict, component_name: str) -> set:
-    """Every Component has one IdentityConfig, named after the Component.
+    """A Component whose spec declares a canvasSystemRole has one IdentityConfig, named after the Component.
+
+    The Component operator creates it from the spec. A component that packages its IdentityConfig
+    separately in its Helm chart (ADR-0022) declares no securityFunction in its spec: its labelled
+    IdentityConfig counts instead (see belongsToComponent).
 
     :meta private:
     """
-    return {component_name}
+    if safe_get(None, spec, "securityFunction", "canvasSystemRole"):
+        return {component_name}
+    return set()
 
 
 def expectedSecretsManagements(spec: dict, component_name: str) -> set:

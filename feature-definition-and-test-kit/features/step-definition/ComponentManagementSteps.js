@@ -703,3 +703,35 @@ When('I install the {string} package with release name {string}', async function
     throw error;
   }
 });
+
+/**
+ * The status entries in which earlier Canvas versions kept a copy of the status of a Component's
+ * sub-resources. Each sub-resource now reports its own status, so the Component status holds only
+ * its overall deployment status (issue #725).
+ */
+const SUB_RESOURCE_STATUS_KEYS = [
+  'coreAPIs', 'managementAPIs', 'securityAPIs',
+  'coreDependentAPIs', 'managementDependentAPIs', 'securityDependentAPIs',
+  'securitySecretsManagement', 'identityConfig',
+  'publishedEvents', 'subscribedEvents'
+];
+
+/**
+ * Check that the status of a Component holds its overall deployment status and no copy of the
+ * status of its sub-resources (ExposedAPIs, DependentAPIs, IdentityConfig, SecretsManagement,
+ * events), which report their own status.
+ *
+ * @param {string} componentName - The name of the Component.
+ */
+Then('the {string} component status should not repeat the status of its sub-resources', async function (componentName) {
+  const namespace = global.namespace || NAMESPACE;
+  const componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+  assert.ok(componentResource, `The '${componentName}' component should exist in namespace '${namespace}'`);
+
+  const status = componentResource.status || {};
+  const deploymentStatus = status['summary/status'] && status['summary/status'].deployment_status;
+  assert.ok(deploymentStatus, `The '${componentName}' component status should have a summary/status.deployment_status`);
+
+  const repeated = SUB_RESOURCE_STATUS_KEYS.filter(key => Object.prototype.hasOwnProperty.call(status, key));
+  assert.deepStrictEqual(repeated, [], `The '${componentName}' component status should not repeat the status of its sub-resources, but has: ${repeated.join(', ')}`);
+});

@@ -1,0 +1,51 @@
+# The 'business stakeholders' for the canvas Behaviour Driven Design are the Engineering teams
+# from the Vendor of a component, from a Systems Integrator who may be integrating and deploying
+# a component, or a Service Provider's Operations team who may be supporting a component.
+#
+# A component can package its sub-resources (ExposedAPIs, DependentAPIs, IdentityConfig) as separate
+# resources in its Helm chart, instead of declaring them in the Component spec. Each one carries the
+# oda.tmforum.org/componentName label of its Component. The Canvas configures them in the same way, and
+# works out the deployment status of the Component from their status. See ADR-0022:
+# https://github.com/tmforum-oda/oda-ca-docs/blob/main/Decision-Log/0022-modular-independent-operators.md
+
+@UC002         # tagged as use case 2
+@UC002-F007    # tagged as feature 7 within use case 2
+Feature: UC002-F007 Install a component with its sub-resources packaged as separate resources
+
+    Scenario: The component is complete when its separately packaged sub-resources are ready
+        Given the release 'ind' is not installed
+        When I install the 'productcatalog-independent-subresources-v1' package as release 'ind'
+        Then the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+
+    Scenario Outline: Configure each separately packaged ExposedAPI
+        Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+        Then I should see the '<ExposedAPIName>' ExposedAPI resource on the 'ind-productcatalogmanagement' component with an implementation ready status on the Service Mesh or Gateway
+        And I should see the '<ExposedAPIName>' ExposedAPI resource on the 'ind-productcatalogmanagement' component with a url on the Service Mesh or Gateway
+
+    Examples:
+    | ExposedAPIName           | Segment            |
+    | productcatalogmanagement | coreFunction       |
+    | metrics                  | managementFunction |
+    | userrolesandpermissions  | securityFunction   |
+
+    Scenario: Configure the separately packaged DependentAPI
+        Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+        Then I should see the 'downstreamproductcatalog' DependentAPI resource on the 'ind-productcatalogmanagement' component with a ready status
+
+    Scenario: Configure the separately packaged IdentityConfig in the identity platform
+        Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+        Then I should see the 'ind-productcatalogmanagement' client in the Identity Platform
+
+    Scenario: The component status holds only its overall deployment status
+        Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+        Then the 'ind-productcatalogmanagement' component status should not repeat the status of its sub-resources
+
+    Scenario: Uninstalling the component removes its separately packaged sub-resources
+        Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+        When I uninstall the release 'ind'
+        Then I should not see the 'productcatalogmanagement' ExposedAPI resource on the 'ind-productcatalogmanagement' component
+        And I should not see the 'metrics' ExposedAPI resource on the 'ind-productcatalogmanagement' component
+        And I should not see the 'userrolesandpermissions' ExposedAPI resource on the 'ind-productcatalogmanagement' component
+        And I should not see the 'downstreamproductcatalog' DependentAPI resource on the 'ind-productcatalogmanagement' component
+        And the client 'ind-productcatalogmanagement' should be removed from the Identity Platform
+        And I should not see the 'ind-productcatalogmanagement' component after 'ind' release uninstall

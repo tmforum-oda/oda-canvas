@@ -608,3 +608,128 @@ def test_operator_does_not_share_the_default_kopf_finalizer():
     co.configure(settings)
     assert settings.persistence.finalizer == co.OPERATOR_FINALIZER
     assert settings.persistence.finalizer != default
+
+
+# ------------- sub-resources packaged separately in the Helm chart -------------- #
+
+
+def make_slim_component():
+    """A Component whose sub-resources are all packaged separately (ADR-0022): only metadata in its spec."""
+    component = make_component()
+    component["spec"] = {"componentMetadata": {"name": "productcatalogmanagement"}}
+    return component
+
+
+def test_slim_component_expects_no_identity_config_of_its_own():
+    assert co.expectedIdentityConfigs({}, COMPONENT_NAME) == set()
+    assert co.expectedIdentityConfigs(make_component()["spec"], COMPONENT_NAME) == {
+        COMPONENT_NAME
+    }
+
+
+def test_slim_component_is_complete_when_its_labelled_children_are_ready():
+    children = {
+        "ExposedAPI": [child("pc-catalog"), child("pc-metrics")],
+        "IdentityConfig": [identity_config(name="pc-identity")],
+        "SecretsManagement": [],
+        "DependentAPI": [child("pc-downstream")],
+    }
+    assert co.calculateDeploymentStatus(make_slim_component(), children) == "Complete"
+
+
+def test_slim_component_waits_for_each_labelled_child():
+    component = make_slim_component()
+    cases = [
+        ("ExposedAPI", child("pc-catalog", ready=False), "In-Progress-CompCon"),
+        ("IdentityConfig", identity_config(provider=None), "In-Progress-IDConfOp"),
+        (
+            "SecretsManagement",
+            child("pc-secrets", ready=False),
+            "In-Progress-SecretMan",
+        ),
+        ("DependentAPI", child("pc-downstream", ready=False), "In-Progress-DepApi"),
+    ]
+    for kind, unready, stage in cases:
+        children = {
+            "ExposedAPI": [child("pc-catalog")],
+            "IdentityConfig": [identity_config()],
+            "SecretsManagement": [],
+            "DependentAPI": [],
+        }
+        children[kind] = [unready]
+        assert co.calculateDeploymentStatus(component, children) == stage, kind
+
+
+class RecordingApi:
+    """CustomObjectsApi that returns one IdentityConfig (or 404) and records writes."""
+
+    def __init__(self, existing):
+        self.existing = existing
+        self.writes = []
+
+    def get_namespaced_custom_object(self, **kwargs):
+        if self.existing is None:
+            raise co.ApiException(status=404)
+        return copy.deepcopy(self.existing)
+
+    def create_namespaced_custom_object(self, **kwargs):
+        self.writes.append(("create", kwargs["body"]["metadata"]["name"]))
+        return kwargs["body"]
+
+    def patch_namespaced_custom_object(self, **kwargs):
+        self.writes.append(("patch", kwargs["name"]))
+        return kwargs["body"]
+
+
+def run_identity_handler(component, api):
+    with mock.patch.object(co.kubernetes.client, "CustomObjectsApi", return_value=api):
+        return asyncio.run(
+            co.identityConfig(
+                meta=component["metadata"],
+                spec=component["spec"],
+                status={},
+                body=component,
+                namespace="components",
+                labels=component["metadata"]["labels"],
+                name=COMPONENT_NAME,
+                old=None,
+                new=None,
+            )
+        )
+
+
+def test_identity_handler_creates_nothing_for_a_slim_component():
+    api = RecordingApi(existing=None)
+    assert run_identity_handler(make_slim_component(), api) is None
+    assert api.writes == []
+
+
+def test_identity_handler_leaves_a_chart_packaged_identity_config_alone():
+    packaged = identity_config()
+    packaged["spec"] = {"canvasSystemRole": "SomethingElse"}
+    api = RecordingApi(existing=packaged)
+    assert run_identity_handler(make_component(), api) is None
+    assert api.writes == []
+
+
+def test_identity_handler_updates_the_identity_config_it_created():
+    own = identity_config()
+    own["metadata"]["ownerReferences"] = [
+        {"kind": "Component", "name": COMPONENT_NAME, "uid": COMPONENT_UID}
+    ]
+    own["spec"] = {"canvasSystemRole": "SomethingElse"}
+    api = RecordingApi(existing=own)
+    run_identity_handler(make_component(), api)
+    assert api.writes == [("patch", COMPONENT_NAME)]
+
+
+def test_identity_handler_waits_for_identity_config_of_earlier_component():
+    leftover = identity_config()
+    leftover["metadata"]["ownerReferences"] = [
+        {"kind": "Component", "name": COMPONENT_NAME, "uid": "earlier-uid"}
+    ]
+    leftover["spec"] = {"canvasSystemRole": "Admin"}
+    api = RecordingApi(existing=leftover)
+    with pytest.raises(co.kopf.TemporaryError):
+        run_identity_handler(make_component(), api)
+    assert api.writes == []
