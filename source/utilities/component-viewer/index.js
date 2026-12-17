@@ -10,7 +10,7 @@ import {
     buildComponentTree,
     createTroubleshootingText,
 } from './lib/componentTree.js';
-import { findComponentsCrdVersion, listComponents } from './lib/kubernetes.js';
+import { findComponentsCrdVersion, listComponents, listComponentChildren } from './lib/kubernetes.js';
 
 function printHelp() {
     console.log('');
@@ -21,7 +21,7 @@ function printHelp() {
     console.log('');
 }
 
-function printComponent(component, namespace) {
+function printComponent(component, children, namespace) {
     console.log('');
     console.log('');
     console.log(colors.gray('Component: ') + colors.white(component.metadata.name));
@@ -29,10 +29,10 @@ function printComponent(component, namespace) {
 
     const deploymentStatus = getDeploymentStatus(component);
     console.log(formatDeploymentStatus(deploymentStatus));
-    console.log(treeify.asTree(buildComponentTree(component), true));
+    console.log(treeify.asTree(buildComponentTree(component, children), true));
     console.log('');
 
-    const troubleshootingText = createTroubleshootingText(deploymentStatus, component);
+    const troubleshootingText = createTroubleshootingText(deploymentStatus, component, children);
     if (troubleshootingText) {
         console.log(troubleshootingText);
     }
@@ -52,8 +52,9 @@ async function displayComponentTree(namespace) {
     console.log(`Using Components Custom Resource Definition: ${version}`);
 
     const components = await listComponents(customApi, version, namespace);
+    const children = components.length > 0 ? await listComponentChildren(customApi, namespace) : {};
     for (const component of components) {
-        printComponent(component, namespace);
+        printComponent(component, children, namespace);
     }
     if (components.length === 0) {
         console.log('No ODA Components to view in namespace %s', namespace);

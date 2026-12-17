@@ -1,8 +1,8 @@
 deployment:
   operatorName: dependency-management-keycloak-authz
   image: tmforumodacanvas/dependency-management-keycloak-authz
-  version: 0.2.1
-  prereleaseSuffix:
+  version: 0.3.0
+  prereleaseSuffix: issue725
   imagePullPolicy: IfNotPresent
   keycloak:
     port: 8083

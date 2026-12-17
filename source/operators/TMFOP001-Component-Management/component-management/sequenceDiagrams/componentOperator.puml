@@ -5,6 +5,7 @@ entity Component
 entity "Service/Deployment/PVC"
 participant componentController
 entity API
+entity IdentityConfig
 entity SecretsManagement #00AA00
 entity DependentAPI 
 entity publishedNotification
@@ -23,11 +24,18 @@ componentController -> subscribedNotification: Create subscribedNotification res
 componentController-> componentController: Make child of Component
 componentController-> "Service/Deployment/PVC": Update Service/Deployment/PVC
 
-API-> componentController: API resource updated 
-SecretsManagement-[#00AA00]> componentController : <b><color:#00AA00>SecretsManagement resource updated</color></b> 
-DependentAPI-> componentController : DependentAPI resource updated 
-publishedNotification-> componentController: publishedNotification resource updated 
-subscribedNotification-> componentController: subscribedNotification resource updated 
-componentController -> Component: Update status of Component
+componentController -> Component: Set status.summary/status.deployment_status = In-Progress-CompCon
+note over API, DependentAPI: Each child resource reports its own status,\nset by its own operator (status.implementation.ready,\nor status.identityConfig for IdentityConfig)
+
+API-> componentController: API resource changed
+componentController -> componentController: Read the status of all the Component's children
+componentController -> Component: Update status.summary/status.deployment_status (only if it changed)
+
+Component-> componentController: deployment_status = In-Progress-IDConfOp
+componentController -> IdentityConfig **: Create IdentityConfig resource
+IdentityConfig-> componentController: IdentityConfig resource changed
+SecretsManagement-[#00AA00]> componentController : <b><color:#00AA00>SecretsManagement resource changed</color></b>
+DependentAPI-> componentController : DependentAPI resource changed
+componentController -> Component: Update status.summary/status.deployment_status\n(In-Progress-SecretMan, In-Progress-DepApi, Complete)
 
 @enduml
