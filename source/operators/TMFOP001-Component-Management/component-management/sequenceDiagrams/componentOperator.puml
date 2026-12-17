@@ -1,12 +1,11 @@
 @startuml
-skin rose 
 
 entity Component
 entity "Service/Deployment/PVC"
 participant componentController
 entity API
 entity IdentityConfig
-entity SecretsManagement #00AA00
+entity SecretsManagement
 entity DependentAPI 
 entity publishedNotification
 entity subscribedNotification
@@ -14,7 +13,7 @@ entity subscribedNotification
 Component-> componentController: Create Component
 componentController -> API: Create exposedAPIs API resources
 componentController -> API: Create securityAPIs API resources
-componentController -[#00AA00]> SecretsManagement **: <b><color:#00AA00>Create SecretsManagement resource</color></b>
+componentController -> SecretsManagement **: Create SecretsManagement resource
 componentController -> DependentAPI **: Create DependentAPI resources
 componentController -> publishedNotification: Create publishedNotification resources
 componentController -> subscribedNotification: Create subscribedNotification resources
@@ -34,7 +33,7 @@ componentController -> Component: Update status.summary/status.deployment_status
 Component-> componentController: deployment_status = In-Progress-IDConfOp
 componentController -> IdentityConfig **: Create IdentityConfig resource
 IdentityConfig-> componentController: IdentityConfig resource changed
-SecretsManagement-[#00AA00]> componentController : <b><color:#00AA00>SecretsManagement resource changed</color></b>
+SecretsManagement-> componentController : SecretsManagement resource changed
 DependentAPI-> componentController : DependentAPI resource changed
 componentController -> Component: Update status.summary/status.deployment_status\n(In-Progress-SecretMan, In-Progress-DepApi, Complete)
 
