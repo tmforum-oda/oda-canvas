@@ -100,10 +100,20 @@ LEGACY_STATUS_KEYS = (
 SUMMARY_STATUS_KEY = "summary/status"
 
 
-# try to recover from broken watchers https://github.com/nolar/kopf/issues/1036
+# The finalizer name this operator uses. It must not be kopf's default, which every other kopf
+# operator in the Canvas shares: this operator watches the child resources (ExposedAPI, DependentAPI,
+# IdentityConfig, SecretsManagement) with kopf.on.event only, and kopf removes its finalizer from any
+# object it watches without a deletion handler. With the shared name it would strip the finalizer
+# that the child's own operator needs to run its deletion handler, and fight that operator over it.
+# This operator has no deletion handlers, so it never adds this finalizer.
+OPERATOR_FINALIZER = "oda.tmforum.org/component-operator"
+
+
 @kopf.on.startup()
 def configure(settings: kopf.OperatorSettings, **_):
+    # try to recover from broken watchers https://github.com/nolar/kopf/issues/1036
     settings.watching.server_timeout = 1 * 60
+    settings.persistence.finalizer = OPERATOR_FINALIZER
 
 
 async def reconcileExposedAPIs(handler_name, segment, spec, old, body, namespace, name):
@@ -1097,10 +1107,73 @@ def labelChildResource(resource: dict, component_name: str) -> dict:
     return resource
 
 
+# How long applyChildResource waits for a child left over from an earlier Component with the same
+# name to be deleted, before it hands back to kopf to retry. A component that is uninstalled and
+# installed again straight away meets its old children, still being deleted, under the same names.
+CHILD_REPLACE_WAIT_SECONDS = 30
+CHILD_REPLACE_POLL_SECONDS = 2
+CHILD_REPLACE_RETRY_DELAY_SECONDS = 10
+
+
+def isStaleChild(existing: dict, resource: dict) -> bool:
+    """Is an existing child left over from before, so that it must not be reused?
+
+    It is if it is being deleted, or if it belongs to a different Component (an earlier Component
+    with the same name, whose children the garbage collector is about to delete).
+
+    Args:
+        * existing (Dict): The child resource found in the cluster
+        * resource (Dict): The child resource the Component wants, with its owner reference
+
+    Returns:
+        True if the existing child must be left to be deleted and created again.
+
+    :meta private:
+    """
+    meta = existing.get("metadata") or {}
+    if meta.get("deletionTimestamp"):
+        return True
+
+    def componentOwners(m):
+        return {
+            owner.get("uid")
+            for owner in m.get("ownerReferences") or []
+            if owner.get("kind") == "Component"
+        }
+
+    wanted = componentOwners(resource.get("metadata") or {})
+    current = componentOwners(meta)
+    return bool(wanted and current and not (wanted & current))
+
+
+async def getChildResource(logw: LogWrapper, plural, version, namespace, name):
+    """Read a child Custom Resource of a Component, or None if it doesn't exist.
+
+    :meta private:
+    """
+    try:
+        return kubernetes.client.CustomObjectsApi().get_namespaced_custom_object(
+            group=GROUP,
+            version=version,
+            namespace=namespace,
+            plural=plural,
+            name=name,
+        )
+    except ApiException as e:
+        if e.status == HTTP_NOT_FOUND:
+            return None
+        logw.warning(f"Exception reading {plural}/{name}: {e}")
+        raise kopf.TemporaryError(f"Exception reading {plural}/{name}.")
+
+
 async def applyChildResource(
     logw: LogWrapper, plural, version, namespace, resource, update_existing=True
 ):
     """Create a child Custom Resource of a Component, or patch it if its spec has changed.
+
+    A child with the same name that is being deleted, or that belongs to an earlier Component with
+    the same name, is never reused: this waits for it to go and then creates the child again. Reusing
+    it would leave the Component without the child once its deletion completes.
 
     Args:
         * logw (LogWrapper): The log wrapper instance for consistent logging
@@ -1117,19 +1190,23 @@ async def applyChildResource(
     """
     resource_name = resource["metadata"]["name"]
     custom_objects_api = kubernetes.client.CustomObjectsApi()
-    try:
-        existing = custom_objects_api.get_namespaced_custom_object(
-            group=GROUP,
-            version=version,
-            namespace=namespace,
-            plural=plural,
-            name=resource_name,
+    existing = await getChildResource(logw, plural, version, namespace, resource_name)
+
+    waited = 0
+    while existing is not None and isStaleChild(existing, resource):
+        if waited >= CHILD_REPLACE_WAIT_SECONDS:
+            raise kopf.TemporaryError(
+                f"{plural}/{resource_name} from an earlier Component is still being deleted.",
+                delay=CHILD_REPLACE_RETRY_DELAY_SECONDS,
+            )
+        logw.info(
+            f"Waiting for {plural}/{resource_name} from an earlier Component to be deleted"
         )
-    except ApiException as e:
-        if e.status != HTTP_NOT_FOUND:
-            logw.warning(f"Exception reading {plural}/{resource_name}: {e}")
-            raise kopf.TemporaryError(f"Exception reading {plural}/{resource_name}.")
-        existing = None
+        await asyncio.sleep(CHILD_REPLACE_POLL_SECONDS)
+        waited += CHILD_REPLACE_POLL_SECONDS
+        existing = await getChildResource(
+            logw, plural, version, namespace, resource_name
+        )
 
     try:
         if existing is None:

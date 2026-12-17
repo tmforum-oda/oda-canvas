@@ -482,3 +482,129 @@ def test_unchanged_spec_from_kopf_deletes_nothing():
 
     assert deleted == []
     assert sorted(applied) == sorted([CORE_API, METRICS_API])
+
+
+# ------------------------- reinstalling a component ------------------------ #
+
+
+def owned_child(uid, deleting=False):
+    meta = {
+        "name": CORE_API,
+        "ownerReferences": [{"kind": "Component", "name": COMPONENT_NAME, "uid": uid}],
+    }
+    if deleting:
+        meta["deletionTimestamp"] = "2026-12-17T11:48:05Z"
+    return {"kind": "ExposedAPI", "metadata": meta, "spec": {"name": "x"}}
+
+
+def test_child_being_deleted_is_stale():
+    assert co.isStaleChild(owned_child("new", deleting=True), owned_child("new"))
+
+
+def test_child_of_earlier_component_with_same_name_is_stale():
+    assert co.isStaleChild(owned_child("old"), owned_child("new"))
+
+
+def test_child_of_this_component_is_not_stale():
+    assert not co.isStaleChild(owned_child("new"), owned_child("new"))
+
+
+def test_child_without_component_owner_is_not_stale():
+    standalone = {"metadata": {"name": CORE_API}, "spec": {}}
+    assert not co.isStaleChild(standalone, owned_child("new"))
+
+
+class FakeApi:
+    """CustomObjectsApi that serves a sequence of reads: a dict, or None for 404."""
+
+    def __init__(self, reads):
+        self.reads = list(reads)
+        self.created, self.patched = [], []
+
+    def get_namespaced_custom_object(self, **kwargs):
+        value = self.reads.pop(0) if len(self.reads) > 1 else self.reads[0]
+        if value is None:
+            raise co.ApiException(status=404)
+        return value
+
+    def create_namespaced_custom_object(self, **kwargs):
+        self.created.append(kwargs["body"]["metadata"]["name"])
+        return kwargs["body"]
+
+    def patch_namespaced_custom_object(self, **kwargs):
+        self.patched.append(kwargs["name"])
+        return kwargs["body"]
+
+
+async def no_sleep(seconds):
+    return None
+
+
+def test_reinstalled_component_waits_for_old_child_then_creates_it():
+    api = FakeApi([owned_child("old", deleting=True), owned_child("old"), None])
+    with mock.patch.object(
+        co.kubernetes.client, "CustomObjectsApi", return_value=api
+    ), mock.patch.object(co.asyncio, "sleep", no_sleep):
+        asyncio.run(
+            co.applyChildResource(
+                LogWrapper(), "exposedapis", "v1", "components", owned_child("new")
+            )
+        )
+    assert api.created == [CORE_API]
+    assert api.patched == []
+
+
+def test_dependent_api_of_earlier_component_is_not_kept():
+    api = FakeApi([owned_child("old"), None])
+    with mock.patch.object(
+        co.kubernetes.client, "CustomObjectsApi", return_value=api
+    ), mock.patch.object(co.asyncio, "sleep", no_sleep):
+        asyncio.run(
+            co.applyChildResource(
+                LogWrapper(),
+                "dependentapis",
+                "v1",
+                "components",
+                owned_child("new"),
+                update_existing=False,
+            )
+        )
+    assert api.created == [CORE_API]
+
+
+def test_old_child_that_lingers_hands_back_to_kopf_to_retry():
+    api = FakeApi([owned_child("old", deleting=True)])
+    with mock.patch.object(
+        co.kubernetes.client, "CustomObjectsApi", return_value=api
+    ), mock.patch.object(co.asyncio, "sleep", no_sleep):
+        with pytest.raises(co.kopf.TemporaryError):
+            asyncio.run(
+                co.applyChildResource(
+                    LogWrapper(), "exposedapis", "v1", "components", owned_child("new")
+                )
+            )
+    assert api.created == [] and api.patched == []
+
+
+def test_existing_child_of_this_component_is_patched_not_recreated():
+    current = owned_child("new")
+    current["spec"] = {"name": "old-spec"}
+    api = FakeApi([current])
+    with mock.patch.object(co.kubernetes.client, "CustomObjectsApi", return_value=api):
+        asyncio.run(
+            co.applyChildResource(
+                LogWrapper(), "exposedapis", "v1", "components", owned_child("new")
+            )
+        )
+    assert api.patched == [CORE_API] and api.created == []
+
+
+def test_operator_does_not_share_the_default_kopf_finalizer():
+    """Watching the children must not strip the finalizer their own operators put on them."""
+    import kopf
+
+    settings = kopf.OperatorSettings()
+    default = settings.persistence.finalizer
+    co.configure(settings)
+    assert settings.persistence.finalizer == co.OPERATOR_FINALIZER
+    assert settings.persistence.finalizer != default
