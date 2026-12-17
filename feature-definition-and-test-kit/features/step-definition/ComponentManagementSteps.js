@@ -735,3 +735,31 @@ Then('the {string} component status should not repeat the status of its sub-reso
   const repeated = SUB_RESOURCE_STATUS_KEYS.filter(key => Object.prototype.hasOwnProperty.call(status, key));
   assert.deepStrictEqual(repeated, [], `The '${componentName}' component status should not repeat the status of its sub-resources, but has: ${repeated.join(', ')}`);
 });
+
+/**
+ * Wait until every sub-resource labelled for a Component (ExposedAPIs, DependentAPIs, IdentityConfig,
+ * SecretsManagement) has an owner reference to the Component, including those packaged separately in
+ * the component's package. The owner reference lets Kubernetes delete them with the Component.
+ *
+ * @param {string} componentName - The name of the Component.
+ */
+Then('the sub-resources of the {string} component should be owned by the component', {timeout: COMPONENT_DEPLOY_TIMEOUT + TIMEOUT_BUFFER}, async function (componentName) {
+  const namespace = global.namespace || NAMESPACE;
+  const startTime = performance.now();
+  let notOwned = null;
+  let subResources = [];
+  while (notOwned === null || notOwned.length > 0) {
+    if (notOwned !== null) {
+      assert.ok(performance.now() - startTime < COMPONENT_DEPLOY_TIMEOUT, `The sub-resources of the '${componentName}' component should be owned by it within ${COMPONENT_DEPLOY_TIMEOUT} milliseconds, but these are not: ${notOwned.join(', ')}`);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    const componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+    assert.ok(componentResource, `The '${componentName}' component should exist in namespace '${namespace}'`);
+    subResources = await resourceInventoryUtils.getComponentSubResources(componentName, namespace);
+    notOwned = subResources
+      .filter(resource => !(resource.metadata.ownerReferences || []).some(owner => owner.kind === 'Component' && owner.uid === componentResource.metadata.uid))
+      .map(resource => `${resource.kind}/${resource.metadata.name}`);
+  }
+  assert.ok(subResources.length > 0, `The '${componentName}' component should have sub-resources`);
+  console.log(`✅ ${subResources.length} sub-resources are owned by the '${componentName}' component`);
+});

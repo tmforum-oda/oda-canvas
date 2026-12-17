@@ -4,8 +4,9 @@
 #
 # A component can package its sub-resources (ExposedAPIs, DependentAPIs, IdentityConfig) as separate
 # resources in its Helm chart, instead of declaring them in the Component spec. Each one carries the
-# oda.tmforum.org/componentName label of its Component. The Canvas configures them in the same way, and
-# works out the deployment status of the Component from their status. See ADR-0022:
+# oda.tmforum.org/componentName label of its Component. The Canvas configures them in the same way,
+# adopts them as children of the Component, as it does the sub-resources it creates from the Component
+# spec, and works out the deployment status of the Component from their status. See ADR-0022:
 # https://github.com/tmforum-oda/oda-ca-docs/blob/main/Decision-Log/0022-modular-independent-operators.md
 
 @UC002         # tagged as use case 2
@@ -36,6 +37,10 @@ Feature: UC002-F007 Install a component with its sub-resources packaged as separ
         Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
         Then I should see the 'ind-productcatalogmanagement' client in the Identity Platform
 
+    Scenario: The component adopts its separately packaged sub-resources
+        Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+        Then the sub-resources of the 'ind-productcatalogmanagement' component should be owned by the component
+
     Scenario: The component status holds only its overall deployment status
         Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
         Then the 'ind-productcatalogmanagement' component status should not repeat the status of its sub-resources
@@ -45,6 +50,7 @@ Feature: UC002-F007 Install a component with its sub-resources packaged as separ
         When I upgrade the 'productcatalog-independent-subresources-enhanced-v1' package as release 'ind'
         Then I should see the 'promotionmanagement' ExposedAPI resource on the 'ind-productcatalogmanagement' component with an implementation ready status on the Service Mesh or Gateway
         And the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
+        And the sub-resources of the 'ind-productcatalogmanagement' component should be owned by the component
 
     Scenario: Upgrading the component removes a separately packaged ExposedAPI
         Given a baseline 'productcatalog-independent-subresources-enhanced-v1' package installed as release 'ind'

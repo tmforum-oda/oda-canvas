@@ -103,8 +103,8 @@ def child(name, ready=True, component=COMPONENT_NAME, label=True, owner_uid=None
     return body
 
 
-def identity_config(provider="Keycloak", name=COMPONENT_NAME):
-    body = child(name, ready=None)
+def identity_config(provider="Keycloak", name=COMPONENT_NAME, owner_uid=None):
+    body = child(name, ready=None, owner_uid=owner_uid)
     if provider is not None:
         body["status"] = {
             "identityConfig": {"identityProvider": provider, "listenerRegistered": True}
@@ -113,11 +113,15 @@ def identity_config(provider="Keycloak", name=COMPONENT_NAME):
 
 
 def all_ready_children():
+    """The children the Component operator created from the Component spec, all ready."""
     return {
-        "ExposedAPI": [child(CORE_API), child(METRICS_API)],
-        "IdentityConfig": [identity_config()],
+        "ExposedAPI": [
+            child(CORE_API, owner_uid=COMPONENT_UID),
+            child(METRICS_API, owner_uid=COMPONENT_UID),
+        ],
+        "IdentityConfig": [identity_config(owner_uid=COMPONENT_UID)],
         "SecretsManagement": [],
-        "DependentAPI": [child(CORE_DEPAPI)],
+        "DependentAPI": [child(CORE_DEPAPI, owner_uid=COMPONENT_UID)],
     }
 
 
@@ -732,4 +736,101 @@ def test_identity_handler_waits_for_identity_config_of_earlier_component():
     api = RecordingApi(existing=leftover)
     with pytest.raises(co.kopf.TemporaryError):
         run_identity_handler(make_component(), api)
+    assert api.writes == []
+
+
+# ---------------- adopting sub-resources packaged separately ---------------- #
+
+
+def test_labelled_child_without_owner_is_adopted():
+    packaged = child("pc-catalog")
+    packaged["metadata"]["resourceVersion"] = "42"
+    patch = co.adoptionPatch(packaged, make_component())
+    assert patch["metadata"]["resourceVersion"] == "42"
+    assert patch["metadata"]["annotations"] == {
+        co.ADOPTED_BY_ANNOTATION: COMPONENT_NAME
+    }
+    (owner,) = patch["metadata"]["ownerReferences"]
+    assert owner["kind"] == "Component"
+    assert owner["name"] == COMPONENT_NAME
+    assert owner["uid"] == COMPONENT_UID
+    assert owner["controller"] is True
+
+
+def test_adoption_keeps_existing_owners_and_controller():
+    packaged = child("pc-catalog")
+    other = {"kind": "Thing", "name": "x", "uid": "x-uid", "controller": True}
+    packaged["metadata"]["ownerReferences"] = [other]
+    owners = co.adoptionPatch(packaged, make_component())["metadata"]["ownerReferences"]
+    assert owners[0] == other
+    assert owners[1]["uid"] == COMPONENT_UID
+    assert owners[1]["controller"] is False
+
+
+def test_children_that_are_not_adopted():
+    component = make_component()
+    deleting = child("pc-catalog")
+    deleting["metadata"]["deletionTimestamp"] = "2026-12-17T10:00:00Z"
+    cases = {
+        "created by the operator": child("pc-catalog", owner_uid=COMPONENT_UID),
+        "of an earlier Component": child("pc-catalog", owner_uid="earlier-uid"),
+        "of another Component": child("pc-catalog", component="other-component"),
+        "without the label": child("pc-catalog", label=False),
+        "being deleted": deleting,
+    }
+    for case, body in cases.items():
+        assert co.adoptionPatch(body, component) is None, case
+
+
+def test_update_adopts_separately_packaged_children_once():
+    children = all_ready_children()
+    children["ExposedAPI"].append(child("pc-catalog"))
+    children["DependentAPI"].append(child("pc-downstream"))
+    result, api = run_update(make_component(), children)
+    assert result == "Complete"
+    adopted = [
+        (c.args[3], c.args[4])
+        for c in api.patch_namespaced_custom_object.call_args_list
+        if c.args[3] != "components"
+    ]
+    assert adopted == [
+        ("exposedapis", "pc-catalog"),
+        ("dependentapis", "pc-downstream"),
+    ]
+
+
+def test_adoption_conflict_does_not_stop_the_status_update():
+    children = all_ready_children()
+    children["ExposedAPI"].append(child("pc-catalog"))
+    api_calls = []
+
+    def patch(group, version, namespace, plural, name, body):
+        api_calls.append(plural)
+        if plural == "exposedapis":
+            raise co.ApiException(status=409)
+
+    api = mock.MagicMock()
+    api.get_namespaced_custom_object.return_value = make_component()
+    api.list_namespaced_custom_object.side_effect = (
+        lambda group, version, namespace, plural: {
+            "items": children.get(
+                next(t.kind for t in co.CHILD_TYPES if t.plural == plural), []
+            )
+        }
+    )
+    api.patch_namespaced_custom_object.side_effect = patch
+    with mock.patch.object(co.kubernetes.client, "CustomObjectsApi", return_value=api):
+        result = asyncio.run(
+            co.updateDeploymentStatus(LogWrapper(), "components", COMPONENT_NAME)
+        )
+    assert result == "Complete"
+    assert api_calls == ["exposedapis", "components"]
+
+
+def test_identity_handler_leaves_an_adopted_identity_config_alone():
+    adopted = identity_config(owner_uid=COMPONENT_UID)
+    adopted["metadata"]["annotations"] = {co.ADOPTED_BY_ANNOTATION: COMPONENT_NAME}
+    adopted["spec"] = {"canvasSystemRole": "SomethingElse"}
+    api = RecordingApi(existing=adopted)
+    assert run_identity_handler(make_component(), api) is None
     assert api.writes == []

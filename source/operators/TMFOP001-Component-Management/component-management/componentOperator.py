@@ -435,7 +435,7 @@ async def identityConfig(
                     f"IdentityConfig {identityConfigName} from an earlier Component is still being deleted.",
                     delay=CHILD_REPLACE_RETRY_DELAY_SECONDS,
                 )
-            if not componentOwnerUids(identityConfig):
+            if isPackagedSeparately(identityConfig):
                 logw.info(
                     "IdentityConfig is packaged in the component's Helm chart: leaving it unchanged"
                 )
@@ -2124,6 +2124,102 @@ def listChildren(logw: LogWrapper, namespace: str) -> dict:
     return children
 
 
+# Set on a child that the Component operator adopted rather than created: a child packaged separately
+# in the component's Helm chart (ADR-0022). The value is the name of the Component.
+ADOPTED_BY_ANNOTATION = "oda.tmforum.org/adoptedByComponent"
+
+
+def isPackagedSeparately(child: dict) -> bool:
+    """Whether a child was packaged separately in the component's Helm chart, rather than created by
+    the Component operator from the Component spec: it has no Component owner reference yet, or the
+    Component operator adopted it.
+
+    :meta private:
+    """
+    annotations = safe_get({}, child, "metadata", "annotations") or {}
+    return ADOPTED_BY_ANNOTATION in annotations or not componentOwnerUids(child)
+
+
+def adoptionPatch(child: dict, component: dict):
+    """Build the merge patch that makes a Component the owner of a child packaged separately (ADR-0022).
+
+    The children that the Component operator creates from the Component spec get their owner reference
+    when they are created. A child packaged separately in the component's Helm chart belongs to its
+    Component through its oda.tmforum.org/componentName label, and is adopted here. The owner reference
+    lets Kubernetes delete the child with its Component and shows the relationship to tools.
+
+    Args:
+        * child (Dict): The child resource
+        * component (Dict): The Component resource
+
+    Returns:
+        Dict: The merge patch, or None if the child doesn't need adopting: it isn't labelled for this
+        Component, is being deleted, or already has a Component owner (possibly an earlier Component
+        with the same name, which is being deleted).
+
+    :meta public:
+    """
+    meta = child.get("metadata") or {}
+    labels = meta.get("labels") or {}
+    if labels.get(componentname_label) != component["metadata"]["name"]:
+        return None
+    if meta.get("deletionTimestamp") or componentOwnerUids(child):
+        return None
+    owners = list(meta.get("ownerReferences") or [])
+    has_controller = any(owner.get("controller") for owner in owners)
+    owners.append(
+        dict(kopf.build_owner_reference(component, controller=not has_controller))
+    )
+    return {
+        "metadata": {
+            # the resourceVersion makes the patch fail with 409 Conflict rather than overwrite a
+            # change that another operator made since the child was read
+            "resourceVersion": meta.get("resourceVersion"),
+            "ownerReferences": owners,
+            "annotations": {ADOPTED_BY_ANNOTATION: component["metadata"]["name"]},
+        }
+    }
+
+
+def adoptChildren(logw: LogWrapper, component: dict, children: dict):
+    """Adopt the children of a Component that are packaged separately in its Helm chart (see adoptionPatch).
+
+    A child that can't be adopted now is adopted the next time the deployment status is calculated:
+    a 409 Conflict means the child changed, and that change is an event that triggers it.
+
+    :meta private:
+    """
+    custom_objects_api = kubernetes.client.CustomObjectsApi()
+    namespace = component["metadata"]["namespace"]
+    for child_type in CHILD_TYPES:
+        for child in children.get(child_type.kind, []):
+            patch = adoptionPatch(child, component)
+            if not patch:
+                continue
+            child_name = child["metadata"]["name"]
+            try:
+                custom_objects_api.patch_namespaced_custom_object(
+                    GROUP,
+                    child_type.version,
+                    namespace,
+                    child_type.plural,
+                    child_name,
+                    patch,
+                )
+                # keep the listed child in step, so a second adoption isn't attempted
+                child["metadata"]["ownerReferences"] = patch["metadata"][
+                    "ownerReferences"
+                ]
+                logw.info(f"Adopted {child_type.kind} {child_name}")
+            except ApiException as e:
+                if e.status in (HTTP_NOT_FOUND, HTTP_CONFLICT):
+                    logw.debug(
+                        f"{child_type.kind} {child_name} not adopted yet: {e.status}"
+                    )
+                else:
+                    logw.warning(f"Could not adopt {child_type.kind} {child_name}: {e}")
+
+
 # One lock per Component, so that two child events can't patch the Component status out of order.
 _deployment_status_locks: dict = {}
 
@@ -2158,9 +2254,9 @@ async def updateDeploymentStatus(logw: LogWrapper, namespace: str, component_nam
         if component["metadata"].get("deletionTimestamp"):
             return None
 
-        deployment_status = calculateDeploymentStatus(
-            component, listChildren(logw, namespace)
-        )
+        children = listChildren(logw, namespace)
+        adoptChildren(logw, component, children)
+        deployment_status = calculateDeploymentStatus(component, children)
         patch = buildStatusPatch(component.get("status"), deployment_status)
         if patch:
             try:

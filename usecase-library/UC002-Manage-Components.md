@@ -20,6 +20,7 @@ It uses the following assumptions:
 A component can package some or all of its sub-resources (Exposed APIs, Dependent APIs, Identity Config, Secrets Management) as separate resources alongside its Component resource. When the package is installed:
 
 * Each sub-resource is configured by its operator, exactly as if the Component Operator had created it from the Component resource.
+* The Component Operator adopts each sub-resource as a child of the Component (an owner reference), as it does the sub-resources it creates, so Kubernetes deletes them with the Component.
 * The component has a status of 'In-Progress' until every sub-resource labelled for it is ready, and then 'Complete'.
 * Uninstalling the package removes the separate sub-resources with the component.
 
