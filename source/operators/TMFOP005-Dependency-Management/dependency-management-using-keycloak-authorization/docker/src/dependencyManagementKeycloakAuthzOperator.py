@@ -584,7 +584,17 @@ def _process_depapi_matches(
     """For each DependentAPI of user_component, find a matching ExposedAPI on
     target_component, log the outcome, and patch the DependentAPI on CREATE/UPDATE.
     On DELETE, clears the url, svcInvID, and ready status from any matched DependentAPI.
+
+    A component never depends on its own ExposedAPIs, so a role that it holds on its own
+    client never matches.
     """
+    if user_component and user_component == target_component:
+        logw.info(
+            f"CLIENT_ROLE_MAPPING {op_type} — skipped, role is on the component's own client",
+            f"user-component={user_component}",
+        )
+        return
+
     for depapi in dependent_apis:
         meta = depapi.get("metadata", {})
         spec = depapi.get("spec", {})

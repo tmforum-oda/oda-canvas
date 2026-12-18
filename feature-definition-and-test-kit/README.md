@@ -55,6 +55,7 @@ The list below shows the features organized by use case, with their current test
 
 - ✅ [F001 - Create Dependent API Resource](features/UC007-F001-Dependent-APIs-Create-Dependent-API-Resource.feature)
 - ✅ [F002 - Configure Dependent APIs to a downstream Product Catalog and Product Inventory](features/UC007-F002-Dependent-APIs-Configure-Dependent-APIs-Catalog-and-Inventory.feature)
+- ✅ [F003 - Connect a Dependent API when another component starts to provide the API](features/UC007-F003-Dependent-APIs-Connect-When-Provider-Becomes-Ready.feature)
 
 ### UC010 - Authentication External
 

@@ -21,10 +21,15 @@ API_PLURAL = "exposedapis"
 HTTP_NOT_FOUND = 404
 HTTP_CONFLICT = 409
 
-# A provider may not be registered yet when a DependentAPI arrives together with
-# the ExposedAPI that provides it (for example both packaged in the same chart).
-# Retry for a short while before giving up until the DependentAPI next changes.
-NO_PROVIDER_RETRY_DELAY_SECONDS = 15
+# The finalizer name this operator uses. It must not be kopf's default, which other kopf operators
+# in the Canvas use: this operator watches ExposedAPIs with kopf.on.event only, and kopf removes its
+# finalizer from any object it watches without a deletion handler. With the shared name it would strip
+# the finalizer that the API operators need to run their deletion handlers.
+OPERATOR_FINALIZER = "oda.tmforum.org/dependentapi-simple-operator"
+KOPF_DEFAULT_FINALIZER = "kopf.zalando.org/KopfFinalizerMarker"
+
+# Set on a DependentAPI that is waiting for a provider when a matching ExposedAPI becomes ready
+PROVIDER_READY_ANNOTATION = "oda.tmforum.org/providerReady"
 
 
 # https://kopf.readthedocs.io/en/stable/install/
@@ -73,6 +78,14 @@ def configure(settings: kopf.OperatorSettings, **_):
     settings.peering.priority = 110
     settings.peering.name = "dependentapi"
     settings.watching.server_timeout = 1 * 60
+    settings.persistence.finalizer = OPERATOR_FINALIZER
+
+
+def exposedApiReady(exp_api):
+    """Return True if an ExposedAPI resource is ready and has a url to connect to."""
+    return safe_get(
+        None, exp_api, "status", "implementation", "ready"
+    ) is True and bool(safe_get(None, exp_api, "status", "apiStatus", "url"))
 
 
 def implementationReady(depapiBody):
@@ -124,19 +137,31 @@ def get_characteristic(characteristics: List[Dict[str, Any]], name: str) -> Any:
     return None
 
 
+def exposed_by(api: Dict[str, Any]) -> List[str]:
+    """Return the registry ids of the components that expose a registered ExposedAPI."""
+    return [
+        safe_get(None, relationship, "resource", "id")
+        for relationship in api.get("resourceRelationship") or []
+    ]
+
+
 @logwrapper
 def compreg_service_discovery(
     logw: LogWrapper, oas_specification: str, own_comp_name: str
 ) -> str:
     """
     Recursively search for ExposedAPIs implementing the oas_specification, starting from the given registry.
-    Returns the first matching ExposedAPI.
+    Returns the url of the first matching ExposedAPI that is ready, or None.
+    The ExposedAPIs of the component own_comp_name itself never match.
     """
     logw.info(f"searching for spec", oas_specification)
-    component_registry_urls = [COMPONENT_REGISTRY_URL]
+    # Each registry to search, with the id that the own component has in it. Only the id tells the own
+    # component apart from one with the same name in another Canvas, which may provide the API.
+    component_registries = [(COMPONENT_REGISTRY_URL, f"self:{own_comp_name}")]
     visited = set()
-    while component_registry_urls:
-        current_url = component_registry_urls.pop(0)
+    not_ready_upstream = []
+    while component_registries:
+        current_url, own_comp_id = component_registries.pop(0)
         if current_url in visited:
             continue
         visited.add(current_url)
@@ -145,14 +170,9 @@ def compreg_service_discovery(
         # 1. Search local registry
         matches = client.find_exposed_apis(oas_specification)
         logw.debugInfo(f"found {len(matches)} in {current_url}", matches)
+        # a component never depends on its own ExposedAPIs
+        matches = [api for api in matches if own_comp_id not in exposed_by(api)]
         if matches:
-            # sort matches from same component to end of list
-            matches = sorted(
-                matches,
-                key=lambda api: (
-                    1 if api.get("name", "").startswith(own_comp_name) else 0
-                ),
-            )
             for api in matches:
                 component_id = api["resourceRelationship"][0]["resource"]["id"]
                 comp_reg = component_id.split(":")[0]
@@ -167,32 +187,50 @@ def compreg_service_discovery(
                         f"return url {api_url} for api {api_name} from component {comp_name} in registry {comp_reg}"
                     )
                     return api_url
-                raise kopf.TemporaryError(
-                    f"compreg_service_discovery: API {api_name} in component {comp_name} is not ready (status: {api_status}) or missing url"
+                logw.info(
+                    f"API {api_name} in component {comp_name} is not ready (status: {api_status}) or missing url"
                 )
+                if current_url != COMPONENT_REGISTRY_URL:
+                    not_ready_upstream.append(api_name)
 
         # 2. Query upstream registries
-        upstreams = client.get_upstream_registries()
-        component_registry_urls.extend(upstreams)
+        for upstream_url, source in client.get_upstream_sources().items():
+            upstream_id = own_comp_id
+            if source and own_comp_id.startswith("self:"):
+                upstream_id = own_comp_id.replace("self:", f"{source}:", 1)
+            component_registries.append((upstream_url, upstream_id))
 
-    return None  # No matches found in any registry
+    if not_ready_upstream:
+        # Retry: there is no event in this Canvas when an ExposedAPI in another one becomes ready
+        raise kopf.TemporaryError(
+            f"compreg_service_discovery: upstream APIs {not_ready_upstream} are not ready or missing url"
+        )
+    return None  # No ready match found in any registry
+
+
+def belongs_to_component(exp_api: Dict[str, Any], comp_name: str) -> bool:
+    """Return True if an ExposedAPI resource is labelled for, or owned by, the component."""
+    if not comp_name:
+        return False
+    metadata = exp_api.get("metadata", {})
+    if safe_get(None, metadata, "labels", componentname_label) == comp_name:
+        return True
+    return any(
+        owner.get("kind") == "Component" and owner.get("name") == comp_name
+        for owner in metadata.get("ownerReferences") or []
+    )
 
 
 @logwrapper
 def customresource_service_discovery(
     logw: LogWrapper, spec_url: str, own_comp_name: str
 ) -> str:
+    """Return the url of a ready ExposedAPI for the spec_url on any component except own_comp_name."""
     exp_apis = get_expapi()
-    # sort own component's APIs to end of list, to prioritize other components implementing the same API spec
-    apis = sorted(
-        exp_apis["items"],
-        key=lambda api: (
-            1
-            if api.get("metadata", {}).get("name", "").startswith(own_comp_name)
-            else 0
-        ),
-    )
-    for exp_api in apis:
+    for exp_api in exp_apis["items"]:
+        # a component never depends on its own ExposedAPIs
+        if belongs_to_component(exp_api, own_comp_name):
+            continue
         if not ("specification" in exp_api["spec"].keys()):
             continue
         else:
@@ -200,8 +238,7 @@ def customresource_service_discovery(
                 exp_api["spec"]["apiType"] == "openapi"
                 and exp_api.get("spec", {}).get("specification", {}).get("url")
                 == spec_url
-                and safe_get(False, exp_api, "status", "implementation", "ready")
-                == True
+                and exposedApiReady(exp_api)
             ):
                 return exp_api["status"]["apiStatus"]["url"]
     return None
@@ -209,16 +246,20 @@ def customresource_service_discovery(
 
 @logwrapper
 def service_discovery(logw: LogWrapper, spec_url: str, own_comp_name: str) -> str:
-    if COMPONENT_REGISTRY_URL:
-        return compreg_service_discovery(logw, spec_url, own_comp_name)
-    return customresource_service_discovery(logw, spec_url, own_comp_name)
+    # The ExposedAPIs in this Canvas come first: the Component Registry learns about a change to them
+    # a little later, so it may not have the one whose event triggered this search yet.
+    url = customresource_service_discovery(logw, spec_url, own_comp_name)
+    if url is None and COMPONENT_REGISTRY_URL:
+        url = compreg_service_discovery(logw, spec_url, own_comp_name)
+    return url
 
 
 @logwrapper
-def get_depapi_url(logw: LogWrapper, depapi_name, depapi_namespace):
+def get_depapi_url(logw: LogWrapper, depapi_name, depapi_namespace, comp_name=None):
     dep_api = get_depapi_spec(logw, depapi_name, depapi_namespace)
-    dep_name = dep_api.get("name")
-    comp_name = depapi_name[: depapi_name.rfind(dep_name) - 1]
+    if not comp_name:  # no component label: <component name>-<dependency name>...
+        dep_name = dep_api.get("name")
+        comp_name = depapi_name[: depapi_name.rfind(dep_name) - 1]
     depapi_specification = dep_api.get("specification", {})
     if "url" in depapi_specification.keys():
         service_url = service_discovery(logw, depapi_specification["url"], comp_name)
@@ -254,13 +295,103 @@ async def dependentApiCreate(
 
     # Dummy implementation set dummy url and ready status
     if not implementationReady(body):  # avoid recursion
-        url = get_depapi_url(logw, name, namespace)
+        url = get_depapi_url(logw, name, namespace, quick_get_comp_name(body))
         if url is None:
-            raise kopf.TemporaryError(
-                f"No provider found yet for DependentAPI {name}",
-                delay=NO_PROVIDER_RETRY_DELAY_SECONDS,
-            )
+            # exposedApiEvent triggers this handler again when a matching ExposedAPI becomes ready
+            logw.info("Waiting for another component to provide the API")
+            return
         setDependentAPIStatus(logw, namespace, name, url)
+
+
+@logwrapper
+def list_waiting_depapis(logw: LogWrapper, exp_api) -> List[Dict[str, Any]]:
+    """Return the DependentAPIs without a provider that could connect to the ExposedAPI."""
+    spec_url = safe_get(None, exp_api, "spec", "specification", "url")
+    if not spec_url or safe_get(None, exp_api, "spec", "apiType") != "openapi":
+        return []
+    depapis = kubernetes.client.CustomObjectsApi().list_cluster_custom_object(
+        DEPAPI_GROUP, DEPAPI_VERSION, DEPAPI_PLURAL
+    )
+    return [
+        depapi
+        for depapi in depapis["items"]
+        if not implementationReady(depapi)
+        and "deletionTimestamp" not in depapi["metadata"]
+        and safe_get(None, depapi, "spec", "specification", "url") == spec_url
+        and not belongs_to_component(exp_api, quick_get_comp_name(depapi))
+    ]
+
+
+# triggered by every change to an ExposedAPI, and once for each existing one when the operator starts
+@kopf.on.event(DEPAPI_GROUP, DEPAPI_VERSION, API_PLURAL)
+async def exposedApiEvent(event, body, name, namespace, **kwargs):
+    """Connect the DependentAPIs that wait for a provider when an ExposedAPI becomes ready.
+
+    kopf doesn't retry event handlers, so this one only annotates the DependentAPIs. That is an
+    update, which triggers dependentApiCreate to find the provider, with retries if it fails.
+    """
+    if (
+        event["type"] == "DELETED"
+        or "deletionTimestamp" in body["metadata"]
+        or not exposedApiReady(body)
+    ):
+        return
+    logw = LogWrapper(handler_name="exposedApiEvent", function_name="exposedApiEvent")
+    logw.set(
+        component_name=quick_get_comp_name(body), resource_name=f"ExposedAPI/{name}"
+    )
+    # the resourceVersion makes each event a change, also for an ExposedAPI that was ready before
+    provider = f"{namespace}/{name}@{body['metadata']['resourceVersion']}"
+    for depapi in list_waiting_depapis(logw, body):
+        depapi_name = depapi["metadata"]["name"]
+        logw.info(f"ExposedAPI is ready for DependentAPI {depapi_name}")
+        try:
+            kubernetes.client.CustomObjectsApi().patch_namespaced_custom_object(
+                DEPAPI_GROUP,
+                DEPAPI_VERSION,
+                depapi["metadata"]["namespace"],
+                DEPAPI_PLURAL,
+                depapi_name,
+                {"metadata": {"annotations": {PROVIDER_READY_ANNOTATION: provider}}},
+            )
+        except ApiException as e:
+            # carry on with the other DependentAPIs; this one may have been deleted just now
+            logw.error(f"Could not annotate DependentAPI {depapi_name}", e.body)
+
+
+def hasDefaultFinalizer(body, **_):
+    return KOPF_DEFAULT_FINALIZER in (body["metadata"].get("finalizers") or [])
+
+
+@kopf.on.event(DEPAPI_GROUP, DEPAPI_VERSION, DEPAPI_PLURAL, when=hasDefaultFinalizer)
+async def replaceDefaultFinalizer(event, body, status, patch, name, **kwargs):
+    """Remove kopf's default finalizer, which earlier versions of this operator put on DependentAPIs.
+
+    Nothing else removes it now that the operator has a finalizer of its own, so without this an
+    existing DependentAPI could never be deleted.
+    """
+    if event["type"] == "DELETED":
+        return
+    finalizers = body["metadata"]["finalizers"]
+    if "deletionTimestamp" in body["metadata"] and OPERATOR_FINALIZER not in finalizers:
+        # deleted while no operator was running: kopf can't call dependentApiDelete without its finalizer
+        svc_id = safe_get(None, status, "depapiStatus", "svcInvID")
+        if svc_id:
+            logw = LogWrapper(
+                handler_name="replaceDefaultFinalizer",
+                function_name="replaceDefaultFinalizer",
+            )
+            logw.set(
+                component_name=quick_get_comp_name(body), resource_name=f"DepAPI/{name}"
+            )
+            removeServiceInventory(logw, svc_id)
+    # kopf may have added the operator's own finalizer to the same patch already
+    metadata = patch.setdefault("metadata", {})
+    metadata["finalizers"] = [
+        finalizer
+        for finalizer in metadata.get("finalizers", finalizers)
+        if finalizer != KOPF_DEFAULT_FINALIZER
+    ]
 
 
 @logwrapper

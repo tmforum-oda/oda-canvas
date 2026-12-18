@@ -259,3 +259,36 @@ Then('I should see the {string} DependentAPI resource on the {string} component 
 
 
 });
+
+/**
+ * Assert that a DependentAPI isn't ready, because no other component provides the API yet.
+ *
+ * @param {string} DependentAPIName - The name of the DependentAPI.
+ * @param {string} componentName - The name of the component that the DependentAPI belongs to.
+ */
+Then('the {string} DependentAPI resource on the {string} component should not be ready', async function (DependentAPIName, componentName) {
+  const dependentAPI = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, global.namespace || NAMESPACE)
+  assert.ok(dependentAPI, `The '${DependentAPIName}' DependentAPI on the '${componentName}' component should exist`)
+  assert.notStrictEqual(dependentAPI.status?.implementation?.ready, true, `The '${DependentAPIName}' DependentAPI should not be ready, but it is connected to '${dependentAPI.status?.depapiStatus?.url}'`)
+});
+
+/**
+ * Assert that a ready DependentAPI is connected to an ExposedAPI of another component. A component
+ * never connects to its own ExposedAPIs, even when one of them provides the API it depends on.
+ *
+ * @param {string} DependentAPIName - The name of the DependentAPI.
+ * @param {string} componentName - The name of the component that the DependentAPI belongs to.
+ */
+Then('the {string} DependentAPI resource on the {string} component should be connected to another component', async function (DependentAPIName, componentName) {
+  const namespace = global.namespace || NAMESPACE
+  const dependentAPI = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, namespace)
+  const url = dependentAPI?.status?.depapiStatus?.url
+  assert.ok(url, `The '${DependentAPIName}' DependentAPI on the '${componentName}' component should have a url`)
+
+  const providers = (await resourceInventoryUtils.getExposedAPIResources(namespace))
+    .filter(exposedAPI => exposedAPI.status?.apiStatus?.url === url)
+    .map(exposedAPI => exposedAPI.metadata.labels?.['oda.tmforum.org/componentName'])
+  assert.ok(providers.length > 0, `The url '${url}' should be the url of an ExposedAPI in namespace '${namespace}'`)
+  assert.ok(!providers.includes(componentName), `The '${DependentAPIName}' DependentAPI should not be connected to its own component '${componentName}'`)
+  console.log(`✅ The '${DependentAPIName}' DependentAPI is connected to the '${providers.join(', ')}' component`)
+});

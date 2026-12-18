@@ -8,7 +8,8 @@ This is a reference implementation suitable for testing and development. Product
 
 ## Key Features
 
-- **Dependency Resolution**: Automatically discovers and connects ODA Components to the APIs they depend on by matching DependentAPI resources to ExposedAPI resources.
+- **Dependency Resolution**: Automatically discovers and connects ODA Components to the APIs they depend on by matching DependentAPI resources to ExposedAPI resources on other components. A DependentAPI never connects to an ExposedAPI of its own component.
+- **Event Driven**: If no other component provides the API yet, the DependentAPI waits. A `kopf.on.event` handler on ExposedAPIs connects it as soon as a matching one becomes ready, so components can be installed in any order. ExposedAPIs in another Canvas, found through an upstream Component Registry, raise no event here: they are only looked up when the DependentAPI is created or changed, or the operator restarts.
 - **Service Inventory Integration**: Queries the Canvas Service Inventory to locate available API endpoints.
 - **Lifecycle Management**: Responds to creation, update, and deletion of DependentAPI resources using Kopf event handlers.
 

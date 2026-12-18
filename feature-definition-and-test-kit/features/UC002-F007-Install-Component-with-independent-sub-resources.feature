@@ -14,7 +14,11 @@
 Feature: UC002-F007 Install a component with its sub-resources packaged as separate resources
 
     Scenario: The component is complete when its separately packaged sub-resources are ready
-        Given the release 'ind' is not installed
+        # The downstream product catalog that the component's DependentAPI connects to: a component
+        # never connects to its own ExposedAPIs
+        Given I install the 'productcatalog-v1' package as release 'd-cat'
+        And the 'd-cat-productcatalogmanagement' component has a deployment status of 'Complete'
+        And the release 'ind' is not installed
         When I install the 'productcatalog-independent-subresources-v1' package as release 'ind'
         Then the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
 
@@ -32,6 +36,7 @@ Feature: UC002-F007 Install a component with its sub-resources packaged as separ
     Scenario: Configure the separately packaged DependentAPI
         Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
         Then I should see the 'downstreamproductcatalog' DependentAPI resource on the 'ind-productcatalogmanagement' component with a ready status
+        And the 'downstreamproductcatalog' DependentAPI resource on the 'ind-productcatalogmanagement' component should be connected to another component
 
     Scenario: Configure the separately packaged IdentityConfig in the identity platform
         Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
@@ -76,3 +81,4 @@ Feature: UC002-F007 Install a component with its sub-resources packaged as separ
         Then the 'ind-productcatalogmanagement' component should have a deployment status of 'Deleting' until its sub-resources are deleted
         And the client 'ind-productcatalogmanagement' should be removed from the Identity Platform
         And the release 'ind' is uninstalled
+        And the release 'd-cat' is uninstalled

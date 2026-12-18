@@ -6,6 +6,8 @@ This use-case describes how a component discovers the url and credentials for a 
 
 * The ODA Components are **not** given raised privileges to query the Canvas to find their dependencies; Instead, the component must call an API Service at a fixed url `info.canvas.svc.cluster.local`. The service implements the [Service Inventory API](https://www.tmforum.org/resources/standard/tmf638-service-inventory-api-user-guide-v5-0-0/) API and should return to each component just the dependent APIs that the component has been authorized to call.
 
+* A dependency is always on **another** component. The Canvas never connects a dependent API to an API that the same component exposes, even when that API has the specification the component depends on. For example, a federated product catalog that exposes TMF620 and depends on a downstream TMF620 needs a second product catalog component. Until another component provides the API, the dependent API isn't ready and the component stays at `In-Progress-DepApi`. The components can be installed in any order: the dependent API connects as soon as a matching API on another component becomes ready.
+
 The use case below shows a **Product Inventory** with a dependency on a downstream **Product Catalog**. In the use case there are two product catalog APIs provided for a **Retail Catalog** and a **Wholesale Catalog**. 
 
 ![discoverDependentAPI](./pumlFiles/discover-dependent-API.svg)
