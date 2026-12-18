@@ -173,7 +173,7 @@ component-operator:
   deployment:
     operatrorName: component-operator
     compopImage: tmforumodacanvas/component-operator
-    compopVersion: 1.2.0
+    compopVersion: 2.0.0
     compopPrereleaseSuffix: 
     imagePullPolicy: IfNotPresent
     istioGateway: true
@@ -186,7 +186,7 @@ identityconfig-operator-keycloak:
   deployment:
     operatrorName: identityconfig-operator-keycloak
     idkopImage: tmforumodacanvas/identityconfig-operator-keycloak
-    idkopVersion: 1.2.0
+    idkopVersion: 2.0.0
     idkopPrereleaseSuffix: 
     imagePullPolicy: IfNotPresent
     istioGateway: true
@@ -216,7 +216,7 @@ identityconfig-operator-keycloak:
 dependentapi-simple-operator:
   enabled: true
   image: tmforumodacanvas/dependentapi-simple-operator
-  version: 1.1.0
+  version: 2.0.0
   prereleaseSuffix: 
 
   imagePullPolicy: IfNotPresent
@@ -230,7 +230,7 @@ dependency-management-keycloak-authz:
   deployment:
     operatorName: dependency-management-keycloak-authz
     image: tmforumodacanvas/dependency-management-keycloak-authz
-    version: 0.3.0
+    version: 2.0.0
     prereleaseSuffix: 
     imagePullPolicy: IfNotPresent
     keycloak:
@@ -346,7 +346,7 @@ canvas-vault:
 
 secretsmanagement-operator:
   image: tmforumodacanvas/secretsmanagement-operator-vault
-  version: 1.1.0
+  version: 2.0.0
   prereleaseSuffix: 
   imagePullPolicy: IfNotPresent
   
@@ -448,7 +448,7 @@ api-operator-istio:
   deployment:
     operatrorName: api-operator-istio
     apiopImage: tmforumodacanvas/api-operator-istio
-    apiopVersion: 1.2.0
+    apiopVersion: 2.0.0
     apiopPrereleaseSuffix: 
     imagePullPolicy: IfNotPresent
     istioGateway: true
@@ -538,7 +538,7 @@ api-operator-kong:
     kongistiooperatordeploymentnamespace: canvas
     kongoperatorimage:
       kongopImage: tmforumodacanvas/api-operator-kong
-      kongopVersion: 1.2.0
+      kongopVersion: 2.0.0
       kongopPrereleaseSuffix: 
       pullPolicy: IfNotPresent
     initContainerImage: busybox:1.28
@@ -579,7 +579,7 @@ api-operator-apisix:
     #apisixistiooperatordeploymentnamespace: canvas
   apisixoperatorimage:
     apisixopImage: tmforumodacanvas/api-operator-apisix
-    apisixopVersion: 1.2.0
+    apisixopVersion: 2.0.0
     apisixopPrereleaseSuffix: 
     pullPolicy: IfNotPresent
   IstioGatewayServerhostName: "*"
