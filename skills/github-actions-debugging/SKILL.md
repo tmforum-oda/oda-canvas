@@ -45,8 +45,8 @@ description: Guide for debugging and working with GitHub Actions CI/CD workflows
 
 ### Pipeline Steps (334 lines)
 
-1. **Kind cluster** (Kubernetes v1.30.0) + cloud-provider-kind
-2. **Istio install** (pinned versions)
+1. **Kind cluster** (kind 0.33.0, Kubernetes v1.35.8) + cloud-provider-kind
+2. **Istio install** (pinned to 1.32.1)
 3. **Helm dependency update** on all sub-charts
 4. **Install Canvas** from local source: `helm install canvas charts/canvas-oda`
 5. **Port-forward** Keycloak (8083) and Resource Inventory (8639)

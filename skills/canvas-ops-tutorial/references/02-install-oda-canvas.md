@@ -61,7 +61,7 @@ Ask the user which distribution they have or want to install. Do not install Kub
 kubectl version --output=json
 ```
 
-The Canvas v1 supports Kubernetes 1.22–1.30. Warn if the version is outside this range.
+The Canvas v1 supports Kubernetes 1.22–1.35, and Istio 1.32, installed in step 3, needs Kubernetes 1.33–1.37. Warn if the version is outside 1.33–1.35.
 
 ### 1c. Kubernetes permissions
 
@@ -190,11 +190,11 @@ Istio must be installed before the Canvas, regardless of which external API gate
 helm repo add istio https://blob.istio.io/istio-release/charts
 helm repo update
 kubectl create namespace istio-system
-helm install istio-base istio/base -n istio-system
-helm install istiod istio/istiod -n istio-system --wait
+helm install istio-base istio/base --version 1.32.1 -n istio-system
+helm install istiod istio/istiod --version 1.32.1 -n istio-system --wait
 kubectl create namespace istio-ingress
 kubectl label namespace istio-ingress istio-injection=enabled
-helm install istio-ingress istio/gateway -n istio-ingress --set labels.app=istio-ingress --set labels.istio=ingressgateway --wait
+helm install istio-ingress istio/gateway --version 1.32.1 -n istio-ingress --set labels.app=istio-ingress --set labels.istio=ingressgateway --wait
 ```
 
 Verify:

@@ -29,8 +29,8 @@ runs:
     - name: Install kubectl
       shell: bash
       run: |
-        echo "Installing kubectl version 1.30.0"
-        curl -LO "https://dl.k8s.io/release/v1.30.0/bin/linux/amd64/kubectl"
+        echo "Installing kubectl version 1.35.8"
+        curl -LO "https://dl.k8s.io/release/v1.35.8/bin/linux/amd64/kubectl"
         chmod +x kubectl
         sudo mv kubectl /usr/local/bin/
         kubectl version --client
@@ -39,15 +39,16 @@ runs:
     - name: Install kind
       shell: bash
       run: |
-        curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.23.0/kind-linux-amd64
+        curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
         chmod +x ./kind
         sudo mv ./kind /usr/local/bin/kind
 
     - name: Create kind cluster
       shell: bash
       run: |
-        echo "Creating kind cluster pinned to latest version supported by the Canvas - v1.30.0"
-        kind create cluster --image kindest/node:v1.30.0
+        # The Kubernetes 1.35 node image published with kind 0.33.0
+        echo "Creating kind cluster pinned to Kubernetes v1.35.8"
+        kind create cluster --image kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
         kubectl get nodes --show-labels
 
     - name: Download Kind LB Cloud Provider # Pinned to v0.10.0 because newer versions broke Kind LB behaviour in CI
@@ -73,20 +74,20 @@ runs:
     - name: Install istio Helm chart
       shell: bash
       run: |
-        # Istio is pinned to the version these workflows last passed with. Istio
-        # 1.32 isn't tested on Kubernetes 1.30, which the test cluster runs
+        # Istio 1.32 supports Kubernetes 1.33 to 1.37. Keep this version the same
+        # in the chart release workflow, local-test.yml and the installation guide
         helm repo add istio https://blob.istio.io/istio-release/charts
         helm repo update
         kubectl create namespace istio-system
-        helm install istio-base istio/base --version 1.30.9 -n istio-system
-        helm install istiod istio/istiod --version 1.30.9 -n istio-system --wait
+        helm install istio-base istio/base --version 1.32.1 -n istio-system
+        helm install istiod istio/istiod --version 1.32.1 -n istio-system --wait
         kubectl create namespace istio-ingress
         kubectl label namespace istio-ingress istio-injection=enabled
-        echo "Installing istio gateway pinned to version 1.26.3"
+        echo "Installing istio gateway pinned to version 1.32.1"
         sleep 5
         kubectl version
         helm version
-        helm install istio-ingress istio/gateway --version 1.26.3 -n istio-ingress --set labels.app=istio-ingress --set labels.istio=ingressgateway
+        helm install istio-ingress istio/gateway --version 1.32.1 -n istio-ingress --set labels.app=istio-ingress --set labels.istio=ingressgateway
 
     - name: Run pre-install commands
       if: inputs.pre-install != ''
