@@ -190,12 +190,13 @@ BDD features and scenarios are used to create executable tests. The test kit val
 ### Testing operators
 
 - Python operator tests live in each operator's `test/` folder (for example
-  `source/operators/TMFOP001-Component-Management/component-management/test/componentOperatorTest_DEPAPI.py`),
-  with fixtures in `test/testdata_*` folders. There is no shared pytest config or conftest.
+  `source/operators/TMFOP001-Component-Management/component-management/test/componentOperatorTest_STATUS.py`),
+  some with fixtures in `test/testdata_*` folders. There is no shared pytest config or conftest.
 - Run one test file from its `test/` folder, after installing `source/operators/requirements.txt`:
-  `pytest componentOperatorTest_DEPAPI.py`. The tests import the operator from the parent folder.
-- The tests load your kubeconfig and talk to that cluster (`HTTPS_PROXY` is used if set), and some create or
-  update resources. Run them against a disposable test cluster only.
+  `pytest componentOperatorTest_STATUS.py`. The tests import the operator from the parent folder.
+- The Component operator tests need no cluster. Some other operators' tests load your kubeconfig and talk to that
+  cluster (`HTTPS_PROXY` is used if set), and may create or update resources. Run those against a disposable test
+  cluster only.
 - Set `LOGGING` to change the log level.
 
 ## Charts and images

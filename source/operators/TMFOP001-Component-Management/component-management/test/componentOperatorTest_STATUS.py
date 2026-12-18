@@ -507,6 +507,69 @@ def test_unchanged_spec_from_kopf_deletes_nothing():
     assert sorted(applied) == sorted([CORE_API, METRICS_API])
 
 
+# ---------------------------- secrets management ---------------------------- #
+
+
+@pytest.mark.parametrize(
+    "declared_before,declared_now,expected",
+    [
+        (False, True, [("apply", COMPONENT_NAME)]),
+        (True, True, [("apply", COMPONENT_NAME)]),
+        # it used to look for sman_<component name>, so the SecretsManagement was never deleted
+        (True, False, [("delete", COMPONENT_NAME)]),
+        (False, False, []),
+    ],
+)
+def test_secrets_management_follows_the_component(
+    declared_before, declared_now, expected
+):
+    def component_with(declared):
+        component = make_component()
+        component["spec"].setdefault("securityFunction", {}).pop(
+            "secretsManagement", None
+        )
+        if declared:
+            component["spec"]["securityFunction"]["secretsManagement"] = {
+                "type": "sideCar",
+                "sideCar": {"port": 5000},
+                "podSelector": {"name": "pc-*"},
+            }
+        return component
+
+    calls = []
+
+    async def apply(logw, plural, version, namespace, resource, **kwargs):
+        assert plural == "secretsmanagements"
+        calls.append(("apply", resource["metadata"]["name"]))
+
+    async def delete(logw, plural, version, namespace, name):
+        assert plural == "secretsmanagements"
+        calls.append(("delete", name))
+
+    def adopt(resource):
+        resource["metadata"].update(
+            name=COMPONENT_NAME,
+            ownerReferences=[
+                {"kind": "Component", "name": COMPONENT_NAME, "uid": COMPONENT_UID}
+            ],
+        )
+
+    body = component_with(declared_now)
+    with mock.patch.object(co, "applyChildResource", apply), mock.patch.object(
+        co, "deleteChildResource", delete
+    ), mock.patch.object(co.kopf, "adopt", adopt):
+        asyncio.run(
+            co.securitySecretsManagement(
+                spec=body["spec"],
+                body=body,
+                namespace="components",
+                name=COMPONENT_NAME,
+                old=component_with(declared_before),
+            )
+        )
+    assert calls == expected
+
+
 # ------------------------- reinstalling a component ------------------------ #
 
 

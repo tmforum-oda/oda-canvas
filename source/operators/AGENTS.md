@@ -110,9 +110,9 @@ pip install -r requirements.txt
 cd TMFOP001-Component-Management/component-management
 kopf run --namespace=components componentOperator.py
 
-# Run the component operator tests (from source/operators/; they talk to the cluster in your kubeconfig)
+# Run the component operator tests (from source/operators/; they need no cluster)
 cd TMFOP001-Component-Management/component-management/test
-pytest componentOperatorTest_DEPAPI.py
+pytest componentOperatorTest_STATUS.py
 ```
 
 ## Dependencies
