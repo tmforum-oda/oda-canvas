@@ -173,7 +173,7 @@ component-operator:
   deployment:
     operatrorName: component-operator
     compopImage: tmforumodacanvas/component-operator
-    compopVersion: 1.1.2
+    compopVersion: 1.1.3
     compopPrereleaseSuffix: 
     imagePullPolicy: IfNotPresent
     istioGateway: true

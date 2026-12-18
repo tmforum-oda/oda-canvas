@@ -148,7 +148,7 @@ jobs:
     steps:
       - name: Install kubectl
         run: |
-          curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+          curl -LO "https://dl.k8s.io/release/v1.35.8/bin/linux/amd64/kubectl"
           chmod +x kubectl
           sudo mv kubectl /usr/local/bin/
           kubectl version --client
@@ -156,13 +156,13 @@ jobs:
   
       - name: Install kind
         run: |
-          curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.23.0/kind-linux-amd64
+          curl -Lo ./kind https://kind.sigs.k8s.io/dl/v0.33.0/kind-linux-amd64
           chmod +x ./kind
           sudo mv ./kind /usr/local/bin/kind
   
       - name: Create kind cluster
         run: |
-          kind create cluster
+          kind create cluster --image kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
           kubectl get nodes --show-labels
           
       - name: Download Kind LB Cloud Provider
@@ -184,16 +184,16 @@ jobs:
   
       - name: Install istio Helm chart
         run: |
-         # Istio is pinned to the version these workflows last passed with. Istio
-         # 1.32 isn't tested on Kubernetes 1.30, which the test cluster runs
+         # Istio 1.32 supports Kubernetes 1.33 to 1.37. Keep this version the same
+         # in the BDD test action, local-test.yml and the installation guide
          helm repo add istio https://blob.istio.io/istio-release/charts
          helm repo update
          kubectl create namespace istio-system
-         helm install istio-base istio/base --version 1.30.9 -n istio-system
-         helm install istiod istio/istiod --version 1.30.9 -n istio-system --wait
+         helm install istio-base istio/base --version 1.32.1 -n istio-system
+         helm install istiod istio/istiod --version 1.32.1 -n istio-system --wait
          kubectl create namespace istio-ingress
          kubectl label namespace istio-ingress istio-injection=enabled
-         helm install istio-ingress istio/gateway --version 1.30.9 -n istio-ingress --set labels.app=istio-ingress --set labels.istio=ingressgateway
+         helm install istio-ingress istio/gateway --version 1.32.1 -n istio-ingress --set labels.app=istio-ingress --set labels.istio=ingressgateway
 
       - name: Install Helm chart from Git repo
         run: |

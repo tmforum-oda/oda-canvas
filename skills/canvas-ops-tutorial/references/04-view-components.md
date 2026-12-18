@@ -77,6 +77,7 @@ Parse the JSON output and present a table with these fields per component:
 | Management APIs | `.status.managementAPIs` (count + readiness) | Number of management ExposedAPIs and how many are ready |
 | Security APIs | `.status.securityAPIs` (count + readiness) | Number of security ExposedAPIs and how many are ready |
 | Core Dependent APIs | `.status.coreDependentAPIs` (count + readiness) | Number of core DependentAPIs and how many are ready |
+| Pending Optional Dependent APIs | `.status['summary/status'].optionalDependentAPIsPending` | Number of optional DependentAPIs (`required: false`) that are not yet resolved; they don't block `Complete` |
 | Published Events | `.status.publishedEvents` (count) | Number of published event notifications |
 | Subscribed Events | `.status.subscribedEvents` (count) | Number of subscribed event notifications |
 
@@ -87,8 +88,8 @@ The `deployment_status` follows this state machine, where each state corresponds
 1. `In-Progress-CompCon` — The **Component Operator** is creating ExposedAPI child resources and waiting for the **API Operator** to configure API Gateway routes and report them as ready
 2. `In-Progress-IDConfOp` — All ExposedAPIs are ready; the **Identity Operator** is now configuring Keycloak roles and listeners from the IdentityConfig resource
 3. `In-Progress-SecretMan` — Identity is configured; the **Secrets Operator** is processing the SecretsManagement resource (if declared) to configure vault sidecar injection
-4. `In-Progress-DepApi` — Secrets are done; the **Dependency Operator** is resolving DependentAPI resources by discovering matching ExposedAPIs from other components
-5. `Complete` — All operators have finished; the component is fully operational
+4. `In-Progress-DepApi` — Secrets are done; the **Dependency Operator** is resolving the required DependentAPI resources by discovering matching ExposedAPIs from other components. Optional DependentAPIs (`required: false`) don't hold the component at this status
+5. `Complete` — All operators have finished and every required DependentAPI is resolved; the component is fully operational
 
 If a component stays in a status for a long time, check the logs of the corresponding operator:
 

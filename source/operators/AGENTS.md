@@ -14,12 +14,13 @@ subdirectory per implementation.
 | `TMFOP003-Identity-Config/` | `keycloak/identityConfigOperatorKeycloak.py` | Identity Management Services configuration | Python/KOPF |
 | `TMFOP004-Credentials-Management/` | `credentials-management/credentialsManagementOperator.py` | Writes component client credentials into Kubernetes secrets | Python/KOPF |
 | `TMFOP005-Dependency-Management/` | `simple-dependency-management/`, `dependency-management-using-keycloak-authorization/` (code in `docker/src/`) | Dependent API discovery (simple, or resolved through Keycloak authorization) | Python/KOPF |
-| `TMFOP006-Event-Management/` | README only | Event management | Planned |
+| `TMFOP006-Event-Management/` | Separate repository: [tmforum-oda/TMFOP006-Event-Management](https://github.com/tmforum-oda/TMFOP006-Event-Management) | Event management | See separate repository |
 | `TMFOP007-Secrets-Management/` | `vault/docker/secretsmanagementOperatorHC.py` (plus a Go sidecar in `vault/sidecar/`) | Secrets management (HashiCorp Vault) | Python/KOPF |
 | `TMFOP008-OAuth2-Config/` | `envoy-filter/docker/src/oauth2EnvoyfilterOperator.py` | OAuth2 configuration through an Envoy filter (prototype) | Python/KOPF |
-| `TMFOP009-Model-as-a-Service/` | README only | Model-as-a-Service | Planned |
+| `TMFOP009-Model-as-a-Service/` | Separate repository (not public yet) | Model-as-a-Service: automates governed access to AI models through a model gateway, following responsible AI patterns | See separate repository |
 | `TMFOP010-Disruption-Budget-Management/` | `pdb-management/` | Pod Disruption Budget management | **Go/kubebuilder** |
 | `TMFOP011-Carbon-Management/` | `carbon-management/src/main.py` | Carbon-aware scaling (KEDA) | Python |
+| `TMFOP012-Data-Products-Lifecycle-Management` | Separate repository (not public yet) | Data Products Lifecycle Management: lets components discover and use data products exposed as TMF APIs | See separate repository |
 
 The operators are deployed by Helm charts in `charts/` (for example `component-operator`, `api-operator-istio`,
 `identityconfig-operator-keycloak`, `pdb-management-operator`), mostly through the `canvas-oda` umbrella chart.

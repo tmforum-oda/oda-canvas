@@ -383,6 +383,58 @@ When('the {string} component has a deployment status of {string} or {string}', {
 });
 
 /**
+ * Check that a specified component keeps a deployment status for a number of seconds.
+ * Use it after the component has reached that status, to check that it doesn't move on.
+ *
+ * @param {string} componentName - The name of the component to check.
+ * @param {string} deploymentStatus - The deployment status the component should keep.
+ * @param {string} seconds - How long the component should keep the deployment status.
+ * @returns {Promise<void>} - A Promise that resolves when the component kept the deployment status for the whole time.
+ */
+Then('the {string} component keeps a deployment status of {string} for {string} seconds', {timeout : COMPONENT_DEPLOY_TIMEOUT + TIMEOUT_BUFFER}, async function (componentName, deploymentStatus, seconds) {
+  const namespace = global.namespace || NAMESPACE;
+  const durationMs = Number(seconds) * 1000;
+  assert.ok(durationMs > 0 && durationMs < COMPONENT_DEPLOY_TIMEOUT, "The duration should be between 0 and " + COMPONENT_DEPLOY_TIMEOUT/1000 + " seconds");
+
+  console.log(`Checking that component '${componentName}' in namespace '${namespace}' keeps deployment status '${deploymentStatus}' for ${seconds} seconds...`);
+
+  const startTime = performance.now();
+  while (performance.now() - startTime < durationMs) {
+    const componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+    const actualStatus = componentResource?.status?.['summary/status']?.deployment_status;
+    assert.strictEqual(actualStatus, deploymentStatus, `The '${componentName}' component should keep a deployment status of '${deploymentStatus}'`);
+    await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+});
+
+/**
+ * Wait for a specified component to report a number of optional DependentAPIs (required: false)
+ * that are not yet resolved, in status['summary/status'].optionalDependentAPIsPending.
+ *
+ * @param {string} componentName - The name of the component to check.
+ * @param {string} pendingCount - The expected number of pending optional DependentAPIs.
+ * @returns {Promise<void>} - A Promise that resolves when the component reports the expected number.
+ */
+Then('the {string} component reports {string} pending optional DependentAPIs', {timeout : COMPONENT_DEPLOY_TIMEOUT + TIMEOUT_BUFFER}, async function (componentName, pendingCount) {
+  const namespace = global.namespace || NAMESPACE;
+  const expected = Number(pendingCount);
+  const startTime = performance.now();
+  let actual;
+
+  console.log(`Waiting for component '${componentName}' in namespace '${namespace}' to report ${pendingCount} pending optional DependentAPIs...`);
+
+  while (true) {
+    const componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+    actual = componentResource?.status?.['summary/status']?.optionalDependentAPIsPending;
+    if (actual === expected) {
+      return;
+    }
+    assert.ok(performance.now() - startTime < COMPONENT_DEPLOY_TIMEOUT, `The '${componentName}' component should report ${expected} pending optional DependentAPIs within ${COMPONENT_DEPLOY_TIMEOUT/1000} seconds (last reported: ${actual})`);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+});
+
+/**
  * Upgrade a specified package using using the packageManagerUtils.upgradePackage function
  *
  * @param {string} componentPackage - The name of the package to upgrade.

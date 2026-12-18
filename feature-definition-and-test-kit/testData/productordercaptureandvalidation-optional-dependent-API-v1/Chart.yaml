@@ -1,0 +1,24 @@
+apiVersion: v2
+name: productordercaptureandvalidation
+description: BDD test chart - a component-only TMFC002-ProductOrderCaptureAndValidation ODA Component, with no workload, with an optional DependentAPI that no ExposedAPI provides
+
+type: application
+
+version: 0.3.0
+# BDD test chart productordercaptureandvalidation-optional-dependent-API-v1, used by UC007-F003
+# (an optional DependentAPI doesn't block the Complete deployment status, issue 663).
+# UC007-F003 tests only how the Component Operator gates the Complete deployment status on dependent APIs,
+# so the chart installs only the Component resource: no Deployments, Jobs, Services or volumes, and no
+# ExposedAPIs. With no ExposedAPIs and no partyrole or userrolesandpermissions API, the Component still passes
+# the ExposedAPI and IdentityConfig stages, and reaches the DependentAPI stage. Without any pods the chart
+# needs almost no CPU, so it installs on the single-node CI cluster whatever other features have left there.
+# The Component declares a single optionalresourcecatalog (TMF634) DependentAPI marked required: false.
+# Its specification URL is on the reserved example.invalid domain, so no ExposedAPI in the
+# canvas matches it and it stays unresolved.
+#
+# version: 0.3.0 - Component-only: removed the workload and the ExposedAPIs, which didn't fit next to the other
+#                  BDD components on the CI node (PR 717 review)
+# version: 0.2.2 - Copy of the reference ProductOrderCaptureAndValidation chart 0.2.2
+#                  (tmforum-oda/reference-example-components commit be11fd0) with one DependentAPI
+
+appVersion: "1.0.0"
