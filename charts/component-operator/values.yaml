@@ -2,7 +2,7 @@ deployment:
   operatorName: component-operator
   compopImage: tmforumodacanvas/component-operator
   compopVersion: 2.0.0
-  compopPrereleaseSuffix: 
+  compopPrereleaseSuffix: issue725
   compopImagePullPolicy: IfNotPresent
   istioGateway: true
   monitoredNamespaces: 'components,odacompns-*'           # comma separated list of namespaces

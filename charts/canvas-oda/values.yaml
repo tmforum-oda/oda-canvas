@@ -174,7 +174,7 @@ component-operator:
     operatrorName: component-operator
     compopImage: tmforumodacanvas/component-operator
     compopVersion: 2.0.0
-    compopPrereleaseSuffix: 
+    compopPrereleaseSuffix: issue725
     imagePullPolicy: IfNotPresent
     istioGateway: true
     monitoredNamespaces: 'components,odacompns-*'           # comma separated list of namespaces
@@ -187,7 +187,7 @@ identityconfig-operator-keycloak:
     operatrorName: identityconfig-operator-keycloak
     idkopImage: tmforumodacanvas/identityconfig-operator-keycloak
     idkopVersion: 2.0.0
-    idkopPrereleaseSuffix: 
+    idkopPrereleaseSuffix: issue725
     imagePullPolicy: IfNotPresent
     istioGateway: true
     idlistkeyImage: tmforumodacanvas/identity-listener-keycloak
@@ -217,7 +217,7 @@ dependentapi-simple-operator:
   enabled: true
   image: tmforumodacanvas/dependentapi-simple-operator
   version: 2.0.0
-  prereleaseSuffix: 
+  prereleaseSuffix: issue725
 
   imagePullPolicy: IfNotPresent
   loglevel: '20'
@@ -231,7 +231,7 @@ dependency-management-keycloak-authz:
     operatorName: dependency-management-keycloak-authz
     image: tmforumodacanvas/dependency-management-keycloak-authz
     version: 2.0.0
-    prereleaseSuffix: 
+    prereleaseSuffix: issue725
     imagePullPolicy: IfNotPresent
     keycloak:
       port: 8083
@@ -347,7 +347,7 @@ canvas-vault:
 secretsmanagement-operator:
   image: tmforumodacanvas/secretsmanagement-operator-vault
   version: 2.0.0
-  prereleaseSuffix: 
+  prereleaseSuffix: issue725
   imagePullPolicy: IfNotPresent
   
   sidecarImage: tmforumodacanvas/secretsmanagement-sidecar
@@ -449,7 +449,7 @@ api-operator-istio:
     operatrorName: api-operator-istio
     apiopImage: tmforumodacanvas/api-operator-istio
     apiopVersion: 2.0.0
-    apiopPrereleaseSuffix: 
+    apiopPrereleaseSuffix: issue725
     imagePullPolicy: IfNotPresent
     istioGateway: true
     monitoredNamespaces: 'components,odacompns-*'           # comma separated list of namespaces
@@ -539,7 +539,7 @@ api-operator-kong:
     kongoperatorimage:
       kongopImage: tmforumodacanvas/api-operator-kong
       kongopVersion: 2.0.0
-      kongopPrereleaseSuffix: 
+      kongopPrereleaseSuffix: issue725
       pullPolicy: IfNotPresent
     initContainerImage: busybox:1.28
 
@@ -580,7 +580,7 @@ api-operator-apisix:
   apisixoperatorimage:
     apisixopImage: tmforumodacanvas/api-operator-apisix
     apisixopVersion: 2.0.0
-    apisixopPrereleaseSuffix: 
+    apisixopPrereleaseSuffix: issue725
     pullPolicy: IfNotPresent
   IstioGatewayServerhostName: "*"
   IstioGatewaymonitoredNamespaces: components
