@@ -18,13 +18,13 @@ Feature: UC007-F007 Dependent APIs: Disconnect a Dependent API when the componen
         And the service inventory should have an entry for the 'downstreamproductinventory' DependentAPI on the 'poc-productordercaptureandvalidation' component
 
     Scenario: The Dependent API disconnects when the Exposed API is no longer ready
-        When the 'productinventorymanagement' ExposedAPI resource on the 'inv-productinventory' component changes to 'not ready'
+        When the implementation of the 'productinventorymanagement' ExposedAPI on the 'inv-productinventory' component is stopped
         Then the 'downstreamproductinventory' DependentAPI resource on the 'poc-productordercaptureandvalidation' component should be disconnected
         And the service inventory should not have an entry for the 'downstreamproductinventory' DependentAPI on the 'poc-productordercaptureandvalidation' component
         And the 'poc-productordercaptureandvalidation' component has a deployment status of 'In-Progress-DepApi'
 
     Scenario: The Dependent API connects again when the Exposed API is ready again
-        When the 'productinventorymanagement' ExposedAPI resource on the 'inv-productinventory' component changes to 'ready'
+        When the implementation of the 'productinventorymanagement' ExposedAPI on the 'inv-productinventory' component is started
         Then I should see the 'downstreamproductinventory' DependentAPI resource on the 'poc-productordercaptureandvalidation' component with a ready status
         And the 'downstreamproductinventory' DependentAPI resource on the 'poc-productordercaptureandvalidation' component should be connected to another component
         And the service inventory should have an entry for the 'downstreamproductinventory' DependentAPI on the 'poc-productordercaptureandvalidation' component

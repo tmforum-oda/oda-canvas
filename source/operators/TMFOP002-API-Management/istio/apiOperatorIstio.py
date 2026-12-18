@@ -9,7 +9,7 @@ that would configure an API gateway in front of the Service Mesh (This is the re
 It registers handler functions for:
 
 1. New ODA APIs - to create, update or delete child Virtual Service resources to expose the API using a Virtual Service. see `apiStatus <#apiOperatorIstio.apiOperatorIstio.apiStatus>`_
-2. For status updates in the child Ingress resources and EndPointSlice resources, so that the API status reflects a summary the Ingress and Implementation for the API. see `ingress_status <#apiOperatorIstio.apiOperatorIstio.ingress_status>`_ and `implementation_status <#apiOperatorIstio.apiOperatorIstio.implementation_status>`_
+2. Changes to the EndpointSlice resources of the API's implementation, so that the API's status shows whether the implementation is ready. see `implementation_status <#apiOperatorIstio.apiOperatorIstio.implementation_status>`_
 """
 
 import kopf
@@ -19,6 +19,7 @@ import json
 from kubernetes.client.rest import ApiException
 import os
 import re
+import threading
 
 # Setup logging
 logging_level = os.environ.get("LOGGING", logging.INFO)
@@ -46,6 +47,8 @@ HTTP_NOT_FOUND = 404
 GROUP = "oda.tmforum.org"
 VERSION = "v1"
 APIS_PLURAL = "exposedapis"
+COMPONENT_NAME_LABEL = "oda.tmforum.org/componentName"
+SERVICE_NAME_LABEL = "kubernetes.io/service-name"
 
 VIRTUAL_SERVICE_GROUP = "networking.istio.io"
 VIRTUAL_SERVICE_VERSION = "v1alpha3"
@@ -860,9 +863,6 @@ def createOrPatchVirtualService(
                 "Virtual Service patched",
                 inAPIName,
             )
-            updateImplementationStatus(
-                namespace, spec["implementation"], inHandler, componentName
-            )
             # update parent apiStatus
             istioStatus = getIstioIngressStatus(
                 inHandler, "api/" + inAPIName, componentName
@@ -930,9 +930,6 @@ def createOrPatchVirtualService(
                 "Virtual Service created",
                 inAPIName,
             )
-            updateImplementationStatus(
-                namespace, spec["implementation"], inHandler, componentName
-            )
             # update parent apiStatus
             istioStatus = getIstioIngressStatus(
                 inHandler, "api/" + inAPIName, componentName
@@ -992,74 +989,6 @@ def createOrPatchVirtualService(
             " when calling CustomObjectsApi - will retry",
         )
         raise kopf.TemporaryError("Exception creating virtualService.")
-
-
-def updateImplementationStatus(namespace, name, inHandler, componentName):
-    """Helper function to get EndPointSice and find the Ready status.
-
-    Args:
-        * namespace (String): The namespace for the Kubernetes Service that implements the API
-        * name (String): The name of the Kubernetes Service that implements the API
-        * inHandler (String): The name of the handler that is calling this function
-        * componentName (String): The name of the component that owns the API resource
-
-    Returns:
-        No return value.
-
-    :meta private:
-    """
-    logWrapper(
-        logging.DEBUG,
-        "updateImplementationStatus",
-        inHandler,
-        "api/" + name,
-        componentName,
-        "Update implementation status",
-        name,
-    )
-
-    discovery_api_instance = kubernetes.client.DiscoveryV1Api()
-    try:
-        api_response = discovery_api_instance.list_namespaced_endpoint_slice(
-            namespace, label_selector="kubernetes.io/service-name=" + name
-        )
-        if len(api_response.items) > 0:
-            createAPIImplementationStatus(
-                name,
-                api_response.items[0].endpoints,
-                namespace,
-                inHandler,
-                componentName,
-            )
-    except ValueError as e:  # if there are no endpoints it will create a ValueError
-        logWrapper(
-            logging.INFO,
-            "updateImplementationStatus",
-            inHandler,
-            "api/" + name,
-            componentName,
-            "Can not find",
-            "Endpoint Slice",
-        )
-    except ApiException as e:
-        logWrapper(
-            logging.DEBUG,
-            "updateImplementationStatus",
-            inHandler,
-            "api/" + name,
-            componentName,
-            "ApiException calling list_namespaced_endpoint_slice",
-            e,
-        )
-        logWrapper(
-            logging.WARNING,
-            "updateImplementationStatus",
-            inHandler,
-            "api/" + name,
-            componentName,
-            "ApiException",
-            " calling list_namespaced_endpoint_slice",
-        )
 
 
 # helper function to get Istio Ingress status
@@ -1225,120 +1154,158 @@ def buildAPIStatus(
     return parent_api_status
 
 
-# When service where implementation is ready, update parent API object
-@kopf.on.create("discovery.k8s.io", "v1", "endpointslice", retries=5)
-@kopf.on.update("discovery.k8s.io", "v1", "endpointslice", retries=5)
-def implementation_status(meta, spec, status, body, namespace, labels, name, **kwargs):
-    """Handler function to register for status changes in EndPointSlide resources.
+# Handlers run in threads. One at a time may read the endpoints and write the status that follows from
+# them, so that an older reading never overwrites a newer one.
+implementation_status_lock = threading.Lock()
 
-    The EndPointSlide resources show the implementation of an API linked the the API implementations Service Resource.
-    When EndPointSlide updates the ready-status of the implementation, update parent API object.
+
+@kopf.on.resume(GROUP, VERSION, APIS_PLURAL, retries=5)
+@kopf.on.create(GROUP, VERSION, APIS_PLURAL, retries=5)
+@kopf.on.update(GROUP, VERSION, APIS_PLURAL, retries=5)
+def exposedapi_implementation_status(spec, namespace, **kwargs):
+    """Handler function to set the implementation Ready status of a new or updated API.
+
+    It also runs for every API when the operator starts, for the changes that it missed.
 
     Args:
-        * meta (Dict): The metadata from the EndPointSlide Resource
-        * spec (Dict): The spec from the EndPointSlide Resource showing the intent (or desired state)
-        * status (Dict): The status from the EndPointSlide Resource showing the actual state.
-        * body (Dict): The entire EndPointSlide Resource
-        * namespace (String): The namespace for the EndPointSlide Resource
-        * labels (Dict): The labels attached to the EndPointSlide Resource. All ODA Components (and their children) should have a oda.tmforum.org/componentName label
-        * name (String): The name of the EndPointSlide Resource
+        * spec (Dict): The spec from the API Custom Resource showing the intent (or desired state)
+        * namespace (String): The namespace for the API Custom Resource
 
     Returns:
         No return value.
 
     :meta public:
     """
-    try:
-        componentName = labels["oda.tmforum.org/componentName"]
-        createAPIImplementationStatus(
-            meta["ownerReferences"][0]["name"],
-            body["endpoints"],
-            namespace,
-            "implementation_status",
-            componentName,
-        )
-    except Exception as e:
-        logWrapper(
-            logging.WARNING,
-            "implementation_status",
-            meta["ownerReferences"][0]["name"],
-            "api/" + name,
-            componentName,
-            "Exception in implementation_status",
-            str(e),
-        )
-        raise kopf.TemporaryError("Exception handling implementation_status.")
+    updateImplementationStatus(
+        namespace, spec["implementation"], "exposedapi_implementation_status"
+    )
 
 
-def createAPIImplementationStatus(
-    serviceName, endpointsArray, namespace, inHandler, componentName
-):
-    """Helper function to update the implementation Ready status on the API custom resource.
+# When the endpoints of the implementation service change, update the API object
+@kopf.on.create("discovery.k8s.io", "v1", "endpointslice", retries=5)
+@kopf.on.update("discovery.k8s.io", "v1", "endpointslice", retries=5)
+def implementation_status(namespace, labels, **kwargs):
+    """Handler function for new or changed EndpointSlice resources.
+
+    The EndpointSlice resources show which pods of a Service are ready. When they change, update the API that
+    the Service implements: ready when at least one pod is ready, and not ready when there is none left.
 
     Args:
-        * serviceName (String): The name of Kubernetes Service that implements the API
-        * endpointsArray (Array): The array of EndPointSlice resources that show the implementation Ready state for the Service.
+        * namespace (String): The namespace for the EndpointSlice Resource
+        * labels (Dict): The labels attached to the EndpointSlice Resource. Kubernetes adds the name of the Service
+
+    Returns:
+        No return value.
+
+    :meta public:
+    """
+    serviceName = labels.get(SERVICE_NAME_LABEL)
+    if serviceName:
+        updateImplementationStatus(namespace, serviceName, "implementation_status")
+
+
+# An event handler, because a delete handler would add a finalizer to the resources of Kubernetes itself
+@kopf.on.event(
+    "discovery.k8s.io",
+    "v1",
+    "endpointslice",
+    when=lambda event, **_: event["type"] == "DELETED",
+)
+def implementation_removed(namespace, labels, **kwargs):
+    """Handler function for removed EndpointSlice resources, for example because the Service is deleted.
+
+    Args:
+        * namespace (String): The namespace for the EndpointSlice Resource
+        * labels (Dict): The labels attached to the EndpointSlice Resource. Kubernetes adds the name of the Service
+
+    Returns:
+        No return value.
+
+    :meta public:
+    """
+    serviceName = labels.get(SERVICE_NAME_LABEL)
+    if serviceName:
+        updateImplementationStatus(namespace, serviceName, "implementation_removed")
+
+
+def updateImplementationStatus(namespace, serviceName, inHandler):
+    """Helper function to set the implementation Ready status of the APIs that a Service implements.
+
+    Args:
         * namespace (String): The namespace for the Kubernetes Service that implements the API
-        * inHandler (String): The name of the handler function calling this helper function
-        * componentName (String): The name of the ODA Component that the API resource is owned by
+        * serviceName (String): The name of the Kubernetes Service that implements the API
+        * inHandler (String): The name of the handler that is calling this function
 
     Returns:
         No return value.
 
     :meta private:
     """
-    anyEndpointReady = False
-    if endpointsArray != None:
-        for endpoint in endpointsArray:
-            # endpoint could be an object or a dictionary
-            ready = False
-            if isinstance(endpoint, dict):
-                ready = endpoint["conditions"]["ready"]
-            else:
-                ready = endpoint.conditions.ready
-            if ready == True:
-                anyEndpointReady = True
-                # find the corresponding API resource and update status
-                # query for api with spec.implementation equal to service name
-                api_instance = kubernetes.client.CustomObjectsApi()
-                api_response = api_instance.list_namespaced_custom_object(
-                    GROUP, VERSION, namespace, APIS_PLURAL
+    api_instance = kubernetes.client.CustomObjectsApi()
+    try:
+        with implementation_status_lock:
+            apis = api_instance.list_namespaced_custom_object(
+                GROUP, VERSION, namespace, APIS_PLURAL
+            )["items"]
+            apis = [a for a in apis if a["spec"]["implementation"] == serviceName]
+            if not apis:
+                return
+            ready = isImplementationReady(api_instance, namespace, serviceName)
+            for api in apis:
+                if safe_get(None, api, "status", "implementation", "ready") == ready:
+                    continue
+                api_instance.patch_namespaced_custom_object(
+                    GROUP,
+                    VERSION,
+                    namespace,
+                    APIS_PLURAL,
+                    api["metadata"]["name"],
+                    {"status": {"implementation": {"ready": ready}}},
                 )
-                found = False
-                for api in api_response["items"]:
-                    if api["spec"]["implementation"] == serviceName:
-                        found = True
-                        if not ("status" in api.keys()):
-                            api["status"] = {}
-                        api["status"]["implementation"] = {"ready": True}
-                        api_response = api_instance.patch_namespaced_custom_object(
-                            GROUP,
-                            VERSION,
-                            namespace,
-                            APIS_PLURAL,
-                            api["metadata"]["name"],
-                            api,
-                        )
-                        logWrapper(
-                            logging.INFO,
-                            "createAPIImplementationStatus",
-                            inHandler,
-                            "endpointslice/" + api["metadata"]["name"],
-                            componentName,
-                            "Added implementation ready status",
-                            anyEndpointReady,
-                        )
+                logWrapper(
+                    logging.INFO,
+                    "updateImplementationStatus",
+                    inHandler,
+                    "api/" + api["metadata"]["name"],
+                    safe_get("", api, "metadata", "labels", COMPONENT_NAME_LABEL),
+                    "Implementation ready status",
+                    ready,
+                )
+    except ApiException as e:
+        raise kopf.TemporaryError(
+            f"Can't update the implementation status for service {serviceName}: {e.status} {e.reason}",
+            delay=10,
+        )
 
-                if found == False:
-                    logWrapper(
-                        logging.INFO,
-                        "createAPIImplementationStatus",
-                        inHandler,
-                        "service/" + serviceName,
-                        componentName,
-                        "Can't find API resource",
-                        serviceName,
-                    )
+
+def isImplementationReady(api_instance, namespace, serviceName):
+    """Helper function to find out whether any pod of a Service is ready to receive traffic.
+
+    It reads the EndpointSlices as plain dictionaries, because the typed Kubernetes client can't read a slice
+    without endpoints. A Service can have more than one slice.
+
+    Args:
+        * api_instance (CustomObjectsApi): The Kubernetes client
+        * namespace (String): The namespace for the Kubernetes Service
+        * serviceName (String): The name of the Kubernetes Service
+
+    Returns:
+        Boolean: True if at least one endpoint is ready.
+
+    :meta private:
+    """
+    slices = api_instance.list_namespaced_custom_object(
+        "discovery.k8s.io",
+        "v1",
+        namespace,
+        "endpointslices",
+        label_selector=f"{SERVICE_NAME_LABEL}={serviceName}",
+    )["items"]
+    return any(
+        safe_get(False, endpoint, "conditions", "ready") is True
+        for endpointSlice in slices
+        for endpoint in endpointSlice.get("endpoints") or []
+    )
 
 
 def logWrapper(

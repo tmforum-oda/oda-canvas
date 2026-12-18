@@ -105,6 +105,7 @@ noTests:
   - "source/operators/requirements.txt"
   - "source/operators/testAPIResource.yaml"
   - "source/operators/TMFOP002-API-Management/ExposedAPI-example.yaml"
+  - "source/operators/TMFOP002-API-Management/test/**"
   - "feature-definition-and-test-kit/local-tests/**"
   - "feature-definition-and-test-kit/getTags.js"
   # The selection itself; test-selection-check.yml checks it on every PR

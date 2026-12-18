@@ -10,8 +10,8 @@ It is for component developers, who declare the APIs and policies, and for Canva
 2. **The Component Management operator creates one `ExposedAPI` resource per API version.** An API with a v4 and a v5 specification becomes two `ExposedAPI` resources, named `<component>-<api>-v4` and `<component>-<api>-v5`. The operator copies the `gatewayConfiguration` fields into the `ExposedAPI`'s spec.
 3. **The API operator configures the gateway.** The Canvas runs one API operator, chosen when it is installed. It routes the API's path to the implementation service, applies the policies it supports, and writes two things back to the `ExposedAPI`'s status:
    - `apiStatus.url`: the public URL, built from the gateway's external address (or a fixed public hostname, if one is set) and the API's path;
-   - `implementation.ready`: `true` once the implementation answers its health check.
-4. **The component becomes `Complete`** when every exposed API has a URL and a ready implementation.
+   - `implementation.ready`: `true` while at least one pod of the implementation service is ready, and `false` when there is none, for example during an outage.
+4. **The component becomes `Complete`** when every exposed API has a URL and a ready implementation. If an API stops being ready, the component goes back to `In-Progress-CompCon`, and the dependent APIs of other components that use the API are disconnected until it is ready again.
 
 The component never configures the gateway itself, and gets no permissions to do so. The component developer says what the API needs, and the platform team decides, by choosing the API operator, how that is done.
 
@@ -154,7 +154,7 @@ helm install canvas oda-canvas/canvas-oda -n canvas --create-namespace \
 
 Kong needs the Kubernetes Gateway API CRDs. See the [installation guide](../../../installation/README.md) for the full steps for each gateway.
 
-If none of these fits your organisation's policies, you can write your own API operator for your gateway. It needs to watch `ExposedAPI` resources and write `apiStatus.url` and `implementation.ready` to their status. See [Canvas operators](../README.md).
+If none of these fits your organisation's policies, you can write your own API operator for your gateway. It needs to watch `ExposedAPI` resources and write `apiStatus.url` and `implementation.ready` to their status. Set `implementation.ready` back to `false` when the implementation stops: other operators rely on it. See [Canvas operators](../README.md).
 
 ## Related pages
 

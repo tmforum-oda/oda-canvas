@@ -44,6 +44,7 @@ The list below shows the features organized by use case, with their current test
 - ✅ [F004 - Upgrade component with additional API](features/UC003-F004-Expose-APIs-Upgrade-component-with-additional-API.feature)
 - ✅ [F005 - Upgrade component with removed API](features/UC003-F005-Expose-APIs-Upgrade-component-with-removed-API.feature)
 - ⏳ [F006 - Component Specified Rate Limiting and Throttling of API Requests](features/UC003-F006-Expose-APIs-Component-Specified-Rate-Limiting-and-Throttling-of-API-Requests.feature)
+- ✅ [F007 - An Exposed API is only ready while its implementation is running](features/UC003-F007-Expose-APIs-Follow-the-readiness-of-the-implementation.feature)
 
 ### UC005 - Configure Clients and Roles
 
