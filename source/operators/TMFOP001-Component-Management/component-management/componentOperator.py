@@ -913,7 +913,10 @@ def normalize_apis(api_list: list, api_type: str = "exposed") -> list:
         "port",
     ]
 
-    keys_to_flatten = exposed_api_keys if api_type == "exposed" else common_keys
+    # dependentAPIs can be marked optional with `required: false` (issue #663)
+    dependent_api_keys = common_keys + ["required"]
+
+    keys_to_flatten = exposed_api_keys if api_type == "exposed" else dependent_api_keys
 
     for api_obj in api_list:
         if not isinstance(api_obj, dict):
@@ -988,6 +991,24 @@ def normalize_apis(api_list: list, api_type: str = "exposed") -> list:
             normalized_apis.append(entry)
 
     return normalized_apis
+
+
+def is_dependentapi_required(api: dict) -> bool:
+    """Return whether a dependent API is required.
+
+    The ``required`` flag of a dependentAPI is optional in the Component CRD. When it is
+    absent (or null) the dependent API is treated as required, so Components that don't
+    set the flag keep the behaviour they had before optional dependencies were supported.
+
+    Args:
+        api (dict): A dependentAPI entry of the Component spec, or the spec of a DependentAPI resource.
+
+    Returns:
+        bool: False only when ``required`` is explicitly set to false.
+    """
+    if not isinstance(api, dict):
+        return True
+    return api.get("required") is not False
 
 
 def safe_get(default_value, dictionary, *paths):
@@ -1509,8 +1530,8 @@ def constructDependentAPIResourcePayload(inDependentAPI, cr_name, segment=None):
     if "resources" in inDependentAPI:
         spec["resources"] = inDependentAPI["resources"]
 
-    if "required" in inDependentAPI:
-        spec["required"] = inDependentAPI["required"]
+    # always state the required flag on the DependentAPI (default true)
+    spec["required"] = is_dependentapi_required(inDependentAPI)
 
     spec["specification"] = inDependentAPI.get("specification")
     DependentAPIResource["spec"] = spec
@@ -1906,9 +1927,10 @@ def adopt_kubernetesResource(meta, spec, body, namespace, labels, name, resource
 
 # ------------------------------------------------- COMPONENT STATUS ------------------------------------------------- #
 #
-# The Component status holds only the overall deployment status: status.summary/status.deployment_status.
+# The Component status holds only the overall deployment status: status.summary/status.deployment_status,
+# and the number of optional DependentAPIs that aren't ready: status.summary/status.optionalDependentAPIsPending.
 # Each child resource (ExposedAPI, IdentityConfig, SecretsManagement, DependentAPI) reports its own status,
-# and the Component operator works out the deployment status from them whenever a child or the Component
+# and the Component operator works out both from them whenever a child or the Component
 # changes. Nothing else is copied into the Component status.
 
 
@@ -1918,6 +1940,14 @@ def implementationReady(child: dict) -> bool:
     :meta private:
     """
     return safe_get(False, child, "status", "implementation", "ready") is True
+
+
+def dependentAPIRequired(child: dict) -> bool:
+    """Whether a DependentAPI resource is required: spec.required is not false (issue #663).
+
+    :meta private:
+    """
+    return is_dependentapi_required(child.get("spec"))
 
 
 def identityProviderSet(child: dict) -> bool:
@@ -1991,6 +2021,7 @@ class ChildType:
         * stage (String): The deployment_status of the Component while any child of this type is not ready
         * is_ready (Callable): Whether a child of this type is ready, from the child's own status
         * expected_names (Callable): The names of the children of this type that the Component spec declares
+        * is_required (Callable): Whether a child of this type holds the Component at the stage until it is ready
 
     :meta private:
     """
@@ -2001,10 +2032,11 @@ class ChildType:
     stage: str
     is_ready: Callable[[dict], bool]
     expected_names: Callable[[dict, str], set]
+    is_required: Callable[[dict], bool] = lambda child: True
 
 
 # The deployment stages, in order. A Component is at the stage of the first child type that has a
-# child that isn't ready, or Complete when all children are ready. The stage names must not change:
+# required child that isn't ready, or Complete when all required children are ready. The stage names must not change:
 # the identityConfig handler is triggered by In-Progress-IDConfOp, and the Canvas portals, BDD tests
 # and Resource Inventory read them.
 CHILD_TYPES = (
@@ -2039,6 +2071,7 @@ CHILD_TYPES = (
         "In-Progress-DepApi",
         implementationReady,
         expectedDependentAPIs,
+        dependentAPIRequired,
     ),
 )
 DEPLOYMENT_COMPLETE = "Complete"
@@ -2069,12 +2102,24 @@ def belongsToComponent(child: dict, component: dict) -> bool:
     )
 
 
+def childrenOfComponent(component: dict, children: dict, kind: str) -> dict:
+    """The children of one kind that belong to a Component, by name (see belongsToComponent).
+
+    :meta private:
+    """
+    return {
+        child["metadata"]["name"]: child
+        for child in children.get(kind, [])
+        if belongsToComponent(child, component)
+    }
+
+
 def calculateDeploymentStatus(component: dict, children: dict) -> str:
     """Work out the deployment status of a Component from the status of its children.
 
     For each child type in order, the Component's children are the ones the Component spec declares
     and the ones that belong to it (see belongsToComponent). A declared child that doesn't exist yet
-    is not ready.
+    is not ready. An optional DependentAPI (required: false) doesn't need to be ready.
 
     Args:
         * component (Dict): The Component resource
@@ -2089,20 +2134,35 @@ def calculateDeploymentStatus(component: dict, children: dict) -> str:
     component_name = component["metadata"]["name"]
     spec = component.get("spec") or {}
     for child_type in CHILD_TYPES:
-        found = {
-            child["metadata"]["name"]: child
-            for child in children.get(child_type.kind, [])
-            if belongsToComponent(child, component)
-        }
+        found = childrenOfComponent(component, children, child_type.kind)
         names = child_type.expected_names(spec, component_name) | found.keys()
         if not all(
-            name in found and child_type.is_ready(found[name]) for name in names
+            name in found
+            and (
+                child_type.is_ready(found[name])
+                or not child_type.is_required(found[name])
+            )
+            for name in names
         ):
             return child_type.stage
     return DEPLOYMENT_COMPLETE
 
 
-def buildStatusPatch(status: dict, deployment_status: str):
+def countPendingOptionalDependentAPIs(component: dict, children: dict) -> int:
+    """The number of optional DependentAPIs (required: false) of a Component that aren't ready (issue #663).
+
+    They don't hold the Component at In-Progress-DepApi, so the Component status reports them separately.
+
+    :meta public:
+    """
+    dependent_apis = childrenOfComponent(component, children, DEPENDENTAPI_KIND)
+    return sum(
+        not dependentAPIRequired(child) and not implementationReady(child)
+        for child in dependent_apis.values()
+    )
+
+
+def buildStatusPatch(status: dict, deployment_status: str, optional_pending: int):
     """Build the merge patch that sets the deployment status of a Component.
 
     The patch also removes the status fields that earlier versions cached in the Component, so a
@@ -2111,6 +2171,7 @@ def buildStatusPatch(status: dict, deployment_status: str):
     Args:
         * status (Dict): The current Component status (may be None)
         * deployment_status (String): The deployment status from calculateDeploymentStatus
+        * optional_pending (Integer): The number from countPendingOptionalDependentAPIs
 
     Returns:
         Dict: The merge patch, or None if the status doesn't need to change.
@@ -2121,9 +2182,18 @@ def buildStatusPatch(status: dict, deployment_status: str):
     summary_status = status.get(SUMMARY_STATUS_KEY)
     summary_status = summary_status if isinstance(summary_status, dict) else {}
 
-    summary_patch = {key: None for key in summary_status if key != "deployment_status"}
-    if summary_status.get("deployment_status") != deployment_status:
-        summary_patch["deployment_status"] = deployment_status
+    wanted = {
+        "deployment_status": deployment_status,
+        "optionalDependentAPIsPending": optional_pending,
+    }
+    summary_patch = {key: None for key in summary_status if key not in wanted}
+    summary_patch.update(
+        {
+            key: value
+            for key, value in wanted.items()
+            if summary_status.get(key) != value
+        }
+    )
 
     status_patch = {key: None for key in LEGACY_STATUS_KEYS if key in status}
     if summary_patch:
@@ -2294,7 +2364,11 @@ async def updateDeploymentStatus(logw: LogWrapper, namespace: str, component_nam
         children = listChildren(logw, namespace)
         adoptChildren(logw, component, children)
         deployment_status = calculateDeploymentStatus(component, children)
-        patch = buildStatusPatch(component.get("status"), deployment_status)
+        patch = buildStatusPatch(
+            component.get("status"),
+            deployment_status,
+            countPendingOptionalDependentAPIs(component, children),
+        )
         if patch:
             try:
                 custom_objects_api.patch_namespaced_custom_object(

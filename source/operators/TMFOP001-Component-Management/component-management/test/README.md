@@ -1,7 +1,9 @@
 # Component operator unit tests
 
 [`componentOperatorTest_STATUS.py`](componentOperatorTest_STATUS.py) tests the handlers and helper functions in
-[`componentOperator.py`](../componentOperator.py). The tests replace the Kubernetes API with mocks, so they need no
+[`componentOperator.py`](../componentOperator.py), and
+[`componentOperatorTest_SUMMARY.py`](componentOperatorTest_SUMMARY.py) tests optional dependent APIs
+(`required: false`). The tests replace the Kubernetes API with mocks, so they need no
 cluster or kubeconfig, change nothing outside the test process, and finish in a few seconds.
 
 ## Run the tests
@@ -17,10 +19,10 @@ Then run the tests from this folder:
 
 ```bash
 cd source/operators/TMFOP001-Component-Management/component-management/test
-pytest componentOperatorTest_STATUS.py
+pytest componentOperatorTest_STATUS.py componentOperatorTest_SUMMARY.py
 ```
 
-Name the file, as above. Its name doesn't match pytest's default `test_*.py` pattern, so `pytest` on its own finds
+Name the files, as above. Their names don't match pytest's default `test_*.py` pattern, so `pytest` on its own finds
 no tests.
 
 Some useful variations:

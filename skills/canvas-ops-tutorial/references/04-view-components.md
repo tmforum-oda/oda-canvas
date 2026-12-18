@@ -75,8 +75,9 @@ Parse the JSON output and present a table with these fields per component:
 | Deployment Status | `.status['summary/status'].deployment_status` | One of: `In-Progress-CompCon`, `In-Progress-IDConfOp`, `In-Progress-SecretMan`, `In-Progress-DepApi`, `Complete` |
 | APIs | ExposedAPIs labelled `oda.tmforum.org/componentName=<name>` (count + readiness) | Number of ExposedAPIs, per `spec.segment`, and how many have `.status.implementation.ready: true` |
 | Dependent APIs | DependentAPIs labelled `oda.tmforum.org/componentName=<name>` (count + readiness) | Number of DependentAPIs and how many have `.status.implementation.ready: true` |
+| Pending Optional Dependent APIs | `.status['summary/status'].optionalDependentAPIsPending` | Number of optional DependentAPIs (`required: false`) that are not yet resolved; they don't block `Complete` |
 
-The deployment status is the only status the Component holds. Each child resource (ExposedAPI, DependentAPI, IdentityConfig, SecretsManagement) reports its own status, and the Component Operator works out the deployment status from them. To count the APIs, list the children of all components in one call:
+The deployment status, and the number of optional DependentAPIs that are still pending, are the only status the Component holds. Each child resource (ExposedAPI, DependentAPI, IdentityConfig, SecretsManagement) reports its own status, and the Component Operator works both out from them. To count the APIs, list the children of all components in one call:
 
 ```bash
 kubectl get exposedapis,dependentapis -n components -L oda.tmforum.org/componentName
@@ -89,8 +90,8 @@ The `deployment_status` follows this state machine, where each state corresponds
 1. `In-Progress-CompCon` — The **Component Operator** is creating ExposedAPI child resources and waiting for the **API Operator** to configure API Gateway routes and report them as ready
 2. `In-Progress-IDConfOp` — All ExposedAPIs are ready; the **Identity Operator** is now configuring Keycloak roles and listeners from the IdentityConfig resource
 3. `In-Progress-SecretMan` — Identity is configured; the **Secrets Operator** is processing the SecretsManagement resource (if declared) to configure vault sidecar injection
-4. `In-Progress-DepApi` — Secrets are done; the **Dependency Operator** is resolving DependentAPI resources by discovering matching ExposedAPIs from other components
-5. `Complete` — All operators have finished; the component is fully operational
+4. `In-Progress-DepApi` — Secrets are done; the **Dependency Operator** is resolving the required DependentAPI resources by discovering matching ExposedAPIs from other components. Optional DependentAPIs (`required: false`) don't hold the component at this status
+5. `Complete` — All operators have finished and every required DependentAPI is resolved; the component is fully operational
 
 If a component stays in a status for a long time, check the logs of the corresponding operator:
 
@@ -136,7 +137,7 @@ After showing the summary, offer to drill into a specific component:
 kubectl get component <name> -n components -o yaml
 ```
 
-The Component's status holds only `.status['summary/status'].deployment_status`. Read the status of its parts from its child resources:
+The Component's status holds only `deployment_status` and `optionalDependentAPIsPending`, in `.status['summary/status']`. Read the status of its parts from its child resources:
 
 ```bash
 kubectl get exposedapis,dependentapis,identityconfigs,secretsmanagements -n components -l oda.tmforum.org/componentName=<name> -o yaml

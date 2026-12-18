@@ -1,7 +1,7 @@
 """Unit tests for the Component deployment status (issue #725).
 
-The Component status holds only status.summary/status.deployment_status. It is calculated from the
-status of the Component's child resources. These tests need no cluster:
+The Component status holds only status.summary/status.deployment_status, and the number of optional
+DependentAPIs that aren't ready. Both are calculated from the status of the Component's child resources. These tests need no cluster:
 
     cd source/operators/TMFOP001-Component-Management/component-management/test
     pytest componentOperatorTest_STATUS.py
@@ -311,14 +311,27 @@ def test_component_name_of_child():
 
 
 def test_status_patch_sets_deployment_status_of_new_component():
-    assert co.buildStatusPatch(None, "In-Progress-CompCon") == {
-        "status": {"summary/status": {"deployment_status": "In-Progress-CompCon"}}
+    assert co.buildStatusPatch(None, "In-Progress-CompCon", 0) == {
+        "status": {
+            "summary/status": {
+                "deployment_status": "In-Progress-CompCon",
+                "optionalDependentAPIsPending": 0,
+            }
+        }
     }
 
 
 def test_status_patch_is_none_when_unchanged():
-    status = {"summary/status": {"deployment_status": "Complete"}, "kopf": {}}
-    assert co.buildStatusPatch(status, "Complete") is None
+    summary = {"deployment_status": "Complete", "optionalDependentAPIsPending": 1}
+    status = {"summary/status": summary, "kopf": {}}
+    assert co.buildStatusPatch(status, "Complete", 1) is None
+
+
+def test_status_patch_holds_only_what_changed():
+    summary = {"deployment_status": "Complete", "optionalDependentAPIsPending": 1}
+    assert co.buildStatusPatch({"summary/status": summary}, "Complete", 0) == {
+        "status": {"summary/status": {"optionalDependentAPIsPending": 0}}
+    }
 
 
 def test_status_patch_removes_cached_child_status():
@@ -340,9 +353,10 @@ def test_status_patch_removes_cached_child_status():
             "deployment_status": "Complete",
             "coreAPIsummary": "https://localhost/pc ",
             "developerUIsummary": "",
+            "optionalDependentAPIsPending": 0,
         },
     }
-    patch = co.buildStatusPatch(status, "Complete")["status"]
+    patch = co.buildStatusPatch(status, "Complete", 0)["status"]
     assert set(patch) == set(co.LEGACY_STATUS_KEYS) | {"summary/status"}
     assert all(patch[key] is None for key in co.LEGACY_STATUS_KEYS)
     assert patch["summary/status"] == {
@@ -381,13 +395,25 @@ def test_update_patches_component_when_status_changes():
         "components",
         "components",
         COMPONENT_NAME,
-        {"status": {"summary/status": {"deployment_status": "Complete"}}},
+        {
+            "status": {
+                "summary/status": {
+                    "deployment_status": "Complete",
+                    "optionalDependentAPIsPending": 0,
+                }
+            }
+        },
     )
 
 
 def test_update_does_not_patch_when_status_unchanged():
     component = make_component()
-    component["status"] = {"summary/status": {"deployment_status": "Complete"}}
+    component["status"] = {
+        "summary/status": {
+            "deployment_status": "Complete",
+            "optionalDependentAPIsPending": 0,
+        }
+    }
     result, api = run_update(component, all_ready_children())
     assert result == "Complete"
     api.patch_namespaced_custom_object.assert_not_called()
@@ -707,6 +733,7 @@ def existing_dependent_api(**fields):
         "name": "downstream",
         "apiType": "openapi",
         "segment": "managementFunction",
+        "required": True,
         "specification": {"url": V400, "version": "v4"},
         **fields,
     }
@@ -732,6 +759,13 @@ def test_fields_removed_from_the_component_are_removed_from_the_dependent_api():
     (patch,) = dependent_api_patches(existing, declared(V400))
     assert patch["id"] is None
     assert patch["specification"] == {"url": V400, "version": "v4", "old": None}
+
+
+def test_changed_required_flag_is_patched():
+    (patch,) = dependent_api_patches(
+        existing_dependent_api(), declared(V400, required=False)
+    )
+    assert patch["required"] is False
 
 
 def test_unchanged_dependent_api_is_not_patched():

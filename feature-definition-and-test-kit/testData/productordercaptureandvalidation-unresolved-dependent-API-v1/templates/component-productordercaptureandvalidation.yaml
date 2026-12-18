@@ -1,0 +1,43 @@
+# A component-only ODA Component: it has no ExposedAPIs and no workload, only a DependentAPI (UC007-F003)
+apiVersion: oda.tmforum.org/v1
+kind: Component
+metadata:
+  name: {{.Release.Name}}-{{.Values.component.name}}
+  labels:
+    oda.tmforum.org/componentName: {{.Release.Name}}-{{.Values.component.name}}
+spec:
+  componentMetadata:
+    id: {{.Values.component.id}}
+    name: {{.Values.component.name}}
+    functionalBlock: {{.Values.component.functionalBlock}}
+    publicationDate: {{.Values.component.publicationDate}}
+    status: specified
+    version: {{.Values.component.version}}
+    description: "Component-only Product Order Capture And Validation ODA-Component for the UC007-F003 BDD feature."
+    maintainers:
+    - name: Lester Thomas
+      email: lester.thomas@vodafone.com
+    owners:
+      - name: Lester Thomas
+        email: lester.thomas@vodafone.com
+  coreFunction:
+    exposedAPIs: []
+    dependentAPIs:
+    {{- if .Values.component.dependentAPIs.enabled }}
+    - name: unresolvedresourcecatalog
+      apiType: openapi
+      id: TMF634
+      specification:
+      # example.invalid matches no ExposedAPI, so this DependentAPI stays unresolved (UC007-F003)
+      - url: https://example.invalid/oda-canvas-bdd/TMF634-ResourceCatalog-v4.0.0.swagger.json
+    {{- else }}
+      []
+    {{- end }}
+  eventNotification:
+    publishedEvents: []
+    subscribedEvents: []
+  managementFunction:
+    exposedAPIs: []
+  securityFunction:
+    canvasSystemRole: {{ .Values.security.canvasSystemRole }}
+    exposedAPIs: []

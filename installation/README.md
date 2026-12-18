@@ -14,7 +14,7 @@ For each release, we will support a min and max Kubernetes version.
 | v1beta2               | 1.22                   | 1.27                   |
 | v1beta3               | 1.22                   | 1.29                   |
 | v1beta4               | 1.22                   | 1.29                   |
-| v1                    | 1.22                   | 1.30                   |
+| v1                    | 1.22                   | 1.35                   |
 
 If you are connected to an ODA Canvas, to test what version of Canvas it is, use the command:
 
@@ -39,11 +39,15 @@ We will test the Reference Implementation Canvas against a range of kubernetes v
 | K3s                   | Yes    |                                                                                                                           |
 | (other)               |        | To suggest additional environments please add to this [issue](https://github.com/tmforum-oda/oda-canvas-charts/issues/52) |
 
-The environment where the chart has been tested has the following
-| Software | Version |
-| -------- | ------- |
-| Istio    | 1.16.1  |
-| Helm     | 3.10    |
+The automated tests run on every pull request with these versions:
+
+| Software   | Version                 |
+| ---------- | ----------------------- |
+| Kubernetes | 1.35.8 (on kind 0.33.0) |
+| Istio      | 1.32.1                  |
+| Helm       | 3.18.4                  |
+
+Istio 1.32 supports Kubernetes 1.33 to 1.37 ([Istio's support table](https://istio.io/latest/docs/releases/supported-releases/)), so the Istio steps below need Kubernetes 1.33 or later.
 
 The helm chart installs the following updated versions of third party to
 
@@ -130,17 +134,17 @@ helm repo add bitnami https://charts.bitnami.com/bitnami
 
 ### 3. Istio
 
-We follow the helm steps provided by [Istio](https://istio.io/latest/docs/setup/install/helm/)
+We follow the helm steps provided by [Istio](https://istio.io/latest/docs/setup/install/helm/), with the Istio version the automated tests use.
 
 ``` bash
 helm repo add istio https://blob.istio.io/istio-release/charts
 helm repo update
 kubectl create namespace istio-system
-helm install istio-base istio/base -n istio-system
-helm install istiod istio/istiod -n istio-system --wait
+helm install istio-base istio/base --version 1.32.1 -n istio-system
+helm install istiod istio/istiod --version 1.32.1 -n istio-system --wait
 kubectl create namespace istio-ingress
 kubectl label namespace istio-ingress istio-injection=enabled
-helm install istio-ingress istio/gateway -n istio-ingress --set labels.app=istio-ingress --set labels.istio=ingressgateway --wait
+helm install istio-ingress istio/gateway --version 1.32.1 -n istio-ingress --set labels.app=istio-ingress --set labels.istio=ingressgateway --wait
 ```
 
 ### 4. HashiCorp Vault
