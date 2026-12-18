@@ -1,0 +1,12 @@
+# Values for the component-only UC007-F003 test chart. It installs only the Component resource.
+
+component:
+  id: TMFC002
+  name: productordercaptureandvalidation
+  functionalBlock: CoreCommerce
+  publicationDate: 2024-11-12T00:00:00.000Z
+  version: "0.0.1"
+  dependentAPIs:
+    enabled: true
+security:
+  canvasSystemRole: canvasRole

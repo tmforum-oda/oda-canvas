@@ -90,7 +90,7 @@ test('canvas-oda chart files are mapped by the sections that changed', async t =
   await t.test('an operator bump in values.yaml and Chart.yaml runs that operator\'s features', () => {
     const result = selectWith({ [VALUES]: componentOperatorBump, [CHART]: chartVersionBump })
     assert.equal(result.mode, 'selected')
-    assert.equal(result.tagExpression, '(@UC002-F001) or (@UC002 or @UC013)')
+    assert.equal(result.tagExpression, '(@UC002-F001) or (@UC002 or @UC007-F003 or @UC013)')
     assert.match(result.paths.find(p => p.path === VALUES).matched[0], /Component Management operator \(component-operator\)/)
   })
 
@@ -130,7 +130,7 @@ test('canvas-oda chart files are mapped by the sections that changed', async t =
       '-    imagePullPolicy: IfNotPresent',
       '+    imagePullPolicy: Always'
     ].join('\n')
-    assert.equal(selectWith({ [VALUES]: patch }).tagExpression, '(@UC002-F001) or (@UC002 or @UC013) or (@UC005 or @UC010)')
+    assert.equal(selectWith({ [VALUES]: patch }).tagExpression, '(@UC002-F001) or (@UC002 or @UC007-F003 or @UC013) or (@UC005 or @UC010)')
   })
 
   await t.test('a Kong section selects the Kong gateway run', () => {
