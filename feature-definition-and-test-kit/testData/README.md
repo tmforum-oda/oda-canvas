@@ -12,7 +12,7 @@ The table is generated from each chart's `Chart.yaml` and the feature files: run
 
 | Test chart | Chart name | Description | Used by |
 | --- | --- | --- | --- |
-| [`productcatalog-depapitest-v1`](productcatalog-depapitest-v1/Chart.yaml) | `productcatalog` | BDD test chart - the reference TMFC001-ProductCatalogManagement ODA Component as the downstream catalog for UC007-F002 | UC007-F002 |
+| [`productcatalog-depapitest-v1`](productcatalog-depapitest-v1/Chart.yaml) | `productcatalog` | BDD test chart - the reference TMFC001-ProductCatalogManagement ODA Component as the downstream catalog for UC007-F002 | UC007-F002, UC007-F004 |
 | [`productcatalog-dependent-API-v1beta3`](productcatalog-dependent-API-v1beta3/Chart.yaml) | `productcatalog` | BDD test chart - the reference TMFC001-ProductCatalogManagement ODA Component as an oda.tmforum.org/v1beta3 Component, with its dependent API enabled | UC013-F001 |
 | [`productcatalog-dependent-API-v1beta4`](productcatalog-dependent-API-v1beta4/Chart.yaml) | `productcatalog` | BDD test chart - the reference TMFC001-ProductCatalogManagement ODA Component as an oda.tmforum.org/v1beta4 Component, with its dependent API enabled | UC013-F001 |
 | [`productcatalog-dynamic-roles-v1`](productcatalog-dynamic-roles-v1/Chart.yaml) | `productcatalog` | BDD test chart - the reference TMFC001-ProductCatalogManagement ODA Component, unchanged | UC005-F002 |
@@ -23,12 +23,12 @@ The table is generated from each chart's `Chart.yaml` and the feature files: run
 | [`productcatalog-v1beta3`](productcatalog-v1beta3/Chart.yaml) | `productcatalog` | BDD test chart - the reference TMFC001-ProductCatalogManagement ODA Component as an oda.tmforum.org/v1beta3 Component | UC013-F001, UC015-F001, UC015-F002 |
 | [`productcatalog-v1beta3-plugin`](productcatalog-v1beta3-plugin/Chart.yaml) | `productcatalog` | BDD test chart - the reference TMFC001-ProductCatalogManagement ODA Component as an oda.tmforum.org/v1beta3 Component, with API key verification and rate limiting enabled | UC015-F003, UC015-F004 |
 | [`productcatalog-v1beta4`](productcatalog-v1beta4/Chart.yaml) | `productcatalog` | BDD test chart - the reference TMFC001-ProductCatalogManagement ODA Component as an oda.tmforum.org/v1beta4 Component | UC013-F001 |
-| [`productinventory-v1`](productinventory-v1/Chart.yaml) | `productinventory` | BDD test chart - the reference TMFC005-ProductInventoryManagement ODA Component | UC007-F002 |
+| [`productinventory-v1`](productinventory-v1/Chart.yaml) | `productinventory` | BDD test chart - the reference TMFC005-ProductInventoryManagement ODA Component | UC007-F002, UC007-F004 |
 | [`productordercaptureandvalidation-mgmt-dependent-API-v1`](productordercaptureandvalidation-mgmt-dependent-API-v1/Chart.yaml) | `productordercaptureandvalidation` | BDD test chart - the reference TMFC002-ProductOrderCaptureAndValidation ODA Component with a DependentAPI in its managementFunction segment | UC002-F001, UC007-F001 |
 | [`productordercaptureandvalidation-optional-dependent-API-v1`](productordercaptureandvalidation-optional-dependent-API-v1/Chart.yaml) | `productordercaptureandvalidation` | BDD test chart - a component-only TMFC002-ProductOrderCaptureAndValidation ODA Component, with no workload, with an optional DependentAPI that no ExposedAPI provides | UC007-F003 |
 | [`productordercaptureandvalidation-sec-dependent-API-v1`](productordercaptureandvalidation-sec-dependent-API-v1/Chart.yaml) | `productordercaptureandvalidation` | BDD test chart - the reference TMFC002-ProductOrderCaptureAndValidation ODA Component with a DependentAPI in its securityFunction segment | UC002-F001, UC007-F001 |
 | [`productordercaptureandvalidation-unresolved-dependent-API-v1`](productordercaptureandvalidation-unresolved-dependent-API-v1/Chart.yaml) | `productordercaptureandvalidation` | BDD test chart - a component-only TMFC002-ProductOrderCaptureAndValidation ODA Component, with no workload, with a required DependentAPI that no ExposedAPI provides | UC007-F003 |
-| [`productordercaptureandvalidation-v1`](productordercaptureandvalidation-v1/Chart.yaml) | `productordercaptureandvalidation` | BDD test chart - the reference TMFC002-ProductOrderCaptureAndValidation ODA Component, with DependentAPIs on a product catalog and a product inventory | UC002-F001, UC007-F001, UC007-F002 |
+| [`productordercaptureandvalidation-v1`](productordercaptureandvalidation-v1/Chart.yaml) | `productordercaptureandvalidation` | BDD test chart - the reference TMFC002-ProductOrderCaptureAndValidation ODA Component, with DependentAPIs on a product catalog and a product inventory | UC002-F001, UC007-F001, UC007-F002, UC007-F004 |
 
 <!-- chart-inventory:end -->
 

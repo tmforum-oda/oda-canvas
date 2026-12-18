@@ -2,7 +2,8 @@
 // Replace the library with your own implementation library if you use a different implementation technology.
 const resourceInventoryUtils = require('resource-inventory-utils-kubernetes');
 
-const { Given, When, Then, AfterAll, setDefaultTimeout } = require('@cucumber/cucumber');
+const { Given, When, Then, After, AfterAll, setDefaultTimeout } = require('@cucumber/cucumber');
+const { execSync } = require('child_process');
 const chai = require('chai');
 const chaiHttp = require('chai-http');
 const assert = require('assert');
@@ -258,4 +259,161 @@ Then('I should see the {string} DependentAPI resource on the {string} component 
   }
 
 
+});
+
+
+// ---------------------------------------------------------------------------
+// Canvas info service availability (UC007-F004)
+//
+// These steps stop the canvas info service, or switch the Dependency Management
+// operator to a disabled canvas info service, on the Canvas the tests run on.
+// The After hook below always puts both back, because the other UC007 features
+// need the canvas info service: their components find their dependencies there.
+// ---------------------------------------------------------------------------
+
+const CANVAS_NAMESPACE = 'canvas';
+const CANVAS_INFO_DEPLOYMENT = 'canvas-info-service';
+const DEPENDENCY_OPERATOR_DEPLOYMENT = 'canvas-depapi-op';
+const CANVAS_INFO_ENDPOINT_ENV = 'CANVAS_INFO_ENDPOINT';
+const ROLLOUT_TIMEOUT = 180 * 1000; // 180 seconds
+// the operator retries a failed registration every 30 seconds, after a first wait of 30 seconds
+const SVCINV_SYNC_TIMEOUT = 150 * 1000; // 150 seconds
+const KUBECTL_TIMEOUT = 30 * 1000;
+
+// The value of CANVAS_INFO_ENDPOINT on the operator before a step changed it, so the
+// After hook can put it back. undefined: not changed by a step.
+let savedCanvasInfoEndpoint;
+
+function kubectl (args, timeout = KUBECTL_TIMEOUT) {
+  return execSync('kubectl ' + args, { encoding: 'utf-8', timeout: timeout, stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function getDeployment (name) {
+  return JSON.parse(kubectl(`get deployment ${name} -n ${CANVAS_NAMESPACE} -o json`));
+}
+
+function waitForRollout (name) {
+  kubectl(`rollout status deployment/${name} -n ${CANVAS_NAMESPACE} --timeout=${ROLLOUT_TIMEOUT / 1000}s`, ROLLOUT_TIMEOUT + KUBECTL_TIMEOUT);
+}
+
+// The env entry of the operator container, or undefined if the variable isn't set
+function getOperatorEnv (name) {
+  const container = getDeployment(DEPENDENCY_OPERATOR_DEPLOYMENT).spec.template.spec.containers[0];
+  return (container.env || []).find(env => env.name === name);
+}
+
+function scaleCanvasInfo (replicas) {
+  if (getDeployment(CANVAS_INFO_DEPLOYMENT).spec.replicas === replicas) return;
+  console.log(`Scaling deployment ${CANVAS_INFO_DEPLOYMENT} to ${replicas} replicas`);
+  kubectl(`scale deployment ${CANVAS_INFO_DEPLOYMENT} -n ${CANVAS_NAMESPACE} --replicas=${replicas}`);
+  if (replicas > 0) {
+    waitForRollout(CANVAS_INFO_DEPLOYMENT);
+  } else {
+    try {
+      kubectl(`wait --for=delete pod -l app=${CANVAS_INFO_DEPLOYMENT} -n ${CANVAS_NAMESPACE} --timeout=${ROLLOUT_TIMEOUT / 1000}s`, ROLLOUT_TIMEOUT + KUBECTL_TIMEOUT);
+    } catch (error) {
+      // the pod may be gone before the wait starts
+      if (!String(error.stderr || error.message).includes('no matching resources found')) throw error;
+    }
+  }
+}
+
+function setOperatorCanvasInfoEndpoint (value) {
+  // value undefined removes the variable, so the operator uses its default address
+  const assignment = value === undefined ? `${CANVAS_INFO_ENDPOINT_ENV}-` : `${CANVAS_INFO_ENDPOINT_ENV}=${value}`;
+  console.log(`Setting ${assignment} on deployment ${DEPENDENCY_OPERATOR_DEPLOYMENT}`);
+  kubectl(`set env deployment/${DEPENDENCY_OPERATOR_DEPLOYMENT} -n ${CANVAS_NAMESPACE} ${assignment}`);
+  waitForRollout(DEPENDENCY_OPERATOR_DEPLOYMENT);
+}
+
+function restoreOperatorCanvasInfoEndpoint () {
+  if (savedCanvasInfoEndpoint === undefined) return;
+  setOperatorCanvasInfoEndpoint(savedCanvasInfoEndpoint.value);
+  savedCanvasInfoEndpoint = undefined;
+}
+
+/**
+ * Wait until the DependentAPI resource has a url and the given status.depapiStatus.svcInvSync value.
+ *
+ * @param {string} DependentAPIName - The name of the DependentAPI resource to check.
+ * @param {string} componentName - The name of the component.
+ * @param {string} svcInvSync - The expected service inventory sync: 'ok', 'failed' or 'disabled'.
+ * @returns {Promise<object>} - The DependentAPI resource.
+ */
+async function waitForServiceInventorySync (DependentAPIName, componentName, svcInvSync) {
+  const startTime = performance.now();
+  let depapiStatus = null;
+  while (true) {
+    const apiResource = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, NAMESPACE);
+    depapiStatus = apiResource && apiResource.status && apiResource.status.depapiStatus;
+    if (depapiStatus && depapiStatus.url && depapiStatus.svcInvSync === svcInvSync) {
+      return apiResource;
+    }
+    assert.ok(performance.now() - startTime < SVCINV_SYNC_TIMEOUT,
+      `The '${DependentAPIName}' DependentAPI should have a url and svcInvSync '${svcInvSync}' within ${SVCINV_SYNC_TIMEOUT} milliseconds, last depapiStatus: ${JSON.stringify(depapiStatus)}`);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+}
+
+Given('the canvas info service is stopped', { timeout: ROLLOUT_TIMEOUT + 2 * KUBECTL_TIMEOUT }, function () {
+  scaleCanvasInfo(0);
+});
+
+When('the canvas info service is started', { timeout: ROLLOUT_TIMEOUT + 2 * KUBECTL_TIMEOUT }, function () {
+  scaleCanvasInfo(1);
+});
+
+Given('the Dependency Management operator has the canvas info service disabled', { timeout: ROLLOUT_TIMEOUT + 2 * KUBECTL_TIMEOUT }, function () {
+  if (savedCanvasInfoEndpoint === undefined) {
+    savedCanvasInfoEndpoint = { value: (getOperatorEnv(CANVAS_INFO_ENDPOINT_ENV) || {}).value };
+  }
+  setOperatorCanvasInfoEndpoint('');
+});
+
+When('the Dependency Management operator uses the canvas info service again', { timeout: ROLLOUT_TIMEOUT + 2 * KUBECTL_TIMEOUT }, function () {
+  restoreOperatorCanvasInfoEndpoint();
+});
+
+Then('the {string} DependentAPI resource on the {string} component has a url and a service inventory sync of {string}', { timeout: SVCINV_SYNC_TIMEOUT + TIMEOUT_BUFFER }, async function (DependentAPIName, componentName, svcInvSync) {
+  const apiResource = await waitForServiceInventorySync(DependentAPIName, componentName, svcInvSync);
+  if (svcInvSync === 'failed') {
+    assert.ok(apiResource.status.depapiStatus.svcInvSyncMessage, `The '${DependentAPIName}' DependentAPI should give the cause of the failure in svcInvSyncMessage`);
+  }
+  if (svcInvSync === 'ok') {
+    assert.ok(apiResource.status.depapiStatus.svcInvID, `The '${DependentAPIName}' DependentAPI should have the id of its Service Inventory entry in svcInvID`);
+  }
+});
+
+Then('the {string} DependentAPI resource on the {string} component is not ready', async function (DependentAPIName, componentName) {
+  const apiResource = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, NAMESPACE);
+  assert.ok(apiResource, `The '${DependentAPIName}' DependentAPI should exist`);
+  const ready = apiResource.status && apiResource.status.implementation && apiResource.status.implementation.ready;
+  assert.notStrictEqual(ready, true, `The '${DependentAPIName}' DependentAPI should not be ready`);
+});
+
+Then('the Service Inventory has an entry for the {string} DependentAPI resource on the {string} component', async function (DependentAPIName, componentName) {
+  const apiResource = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, NAMESPACE);
+  const svcInvID = apiResource && apiResource.status && apiResource.status.depapiStatus && apiResource.status.depapiStatus.svcInvID;
+  assert.ok(svcInvID, `The '${DependentAPIName}' DependentAPI should have a svcInvID`);
+  const service = JSON.parse(kubectl(`exec -n ${CANVAS_NAMESPACE} deployment/${CANVAS_INFO_DEPLOYMENT} -- wget -qO- --header=accept:application/json http://info.canvas.svc.cluster.local/service/${svcInvID}`));
+  const characteristic = (name) => ((service.serviceCharacteristic || []).find(c => c.name === name) || {}).value;
+  assert.strictEqual(characteristic('componentName'), componentName, 'The Service Inventory entry should belong to the component');
+  assert.strictEqual(characteristic('url'), apiResource.status.depapiStatus.url, 'The Service Inventory entry should have the url of the DependentAPI');
+});
+
+// Puts the Canvas back after each UC007-F004 scenario, whether it passed or not.
+// Each restore is attempted even if the other one fails, so a failed operator
+// rollout cannot leave the canvas info service scaled down for later features.
+After({ tags: '@UC007-F004', timeout: 2 * ROLLOUT_TIMEOUT + 4 * KUBECTL_TIMEOUT }, function () {
+  const errors = [];
+  for (const restore of [restoreOperatorCanvasInfoEndpoint, () => scaleCanvasInfo(1)]) {
+    try {
+      restore();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 0) {
+    throw new Error(`Restoring the Canvas after UC007-F004 failed: ${errors.map(e => e.message).join('; ')}`);
+  }
 });
