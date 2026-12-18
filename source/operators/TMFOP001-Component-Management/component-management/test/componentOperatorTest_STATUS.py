@@ -907,6 +907,20 @@ def run_identity_handler(component, api):
         )
 
 
+def test_identity_handler_also_runs_for_a_component_that_starts_at_its_stage():
+    """A Component without ExposedAPIs is at In-Progress-IDConfOp before kopf has finished with its
+    creation. kopf sees no change of the status then, so an update handler alone would miss it.
+    """
+    handlers = [
+        handler
+        for handler in co.kopf.get_default_registry()._changing.get_all_handlers()
+        if handler.fn is co.identityConfig
+    ]
+    assert {handler.value for handler in handlers} == {"In-Progress-IDConfOp"}
+    reasons = {"resume" if h.initial else h.reason.value for h in handlers}
+    assert reasons == {"create", "update", "resume"}
+
+
 def test_identity_handler_creates_nothing_for_a_slim_component():
     api = RecordingApi(existing=None)
     assert run_identity_handler(make_slim_component(), api) is None

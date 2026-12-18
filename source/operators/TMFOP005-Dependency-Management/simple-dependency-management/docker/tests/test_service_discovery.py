@@ -522,6 +522,27 @@ def test_event_of_an_exposed_api_that_is_not_available(
     )
 
 
+@pytest.mark.parametrize("event_type,ready", [("MODIFIED", True), ("DELETED", True)])
+def test_event_of_an_exposed_api_whose_specification_changed(
+    monkeypatch, event_type, ready
+):
+    """It doesn't provide the API of the DependentAPIs that connected to it before the change."""
+    changed = exposed_api("c", ready=ready)
+    changed["spec"]["specification"] = {"url": "https://example.com/TMF620-new.json"}
+    depapis = [
+        connected_to("c"),
+        dependent_api("waiting"),
+        {**connected_to("d"), "metadata": {"name": "other", "namespace": "components"}},
+    ]
+    assert annotated_by_event(
+        monkeypatch,
+        changed,
+        depapis,
+        event_type,
+        annotation=operator.PROVIDER_GONE_ANNOTATION,
+    ) == ["connected"]
+
+
 def test_event_at_operator_start_has_no_type(monkeypatch):
     assert annotated_by_event(
         monkeypatch, OTHER, [dependent_api("waiting")], event_type=None

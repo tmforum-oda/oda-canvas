@@ -363,43 +363,39 @@ async def dependentApiCreate(
 
 
 @logwrapper
-def list_affected_depapis(logw: LogWrapper, exp_api, available) -> List[Dict[str, Any]]:
+def provides(exp_api, depapi) -> bool:
+    """Return True if an ExposedAPI, when it is ready, is a provider for a DependentAPI."""
+    spec_url = safe_get(None, exp_api, "spec", "specification", "url")
+    return (
+        bool(spec_url)
+        and safe_get(None, exp_api, "spec", "apiType") == "openapi"
+        and safe_get(None, depapi, "spec", "specification", "url") == spec_url
+        and not belongs_to_component(exp_api, quick_get_comp_name(depapi))
+    )
+
+
+def affected_depapis(exp_api, available) -> List[Dict[str, Any]]:
     """Return the DependentAPIs that a change to an ExposedAPI affects.
 
-    If it is available: those that wait for a provider, and could connect to it.
-    If it isn't: those that are connected to it.
+    If they wait for a provider: those that could connect to it. If they are connected to its url:
+    those that it doesn't provide for any more, because it isn't available or has another specification.
     """
-    if not available:
-        url = exposedApiUrl(exp_api)
-        return [
-            depapi
-            for depapi in matching_depapis(exp_api)
-            if url
-            and implementationReady(depapi)
-            and safe_get(None, depapi, "status", "depapiStatus", "url") == url
-        ]
-    return [
-        depapi
-        for depapi in matching_depapis(exp_api)
-        if not implementationReady(depapi)
-    ]
-
-
-def matching_depapis(exp_api) -> List[Dict[str, Any]]:
-    """Return the DependentAPIs on other components with the specification of an ExposedAPI."""
-    spec_url = safe_get(None, exp_api, "spec", "specification", "url")
-    if not spec_url or safe_get(None, exp_api, "spec", "apiType") != "openapi":
-        return []
+    url = exposedApiUrl(exp_api)
     depapis = kubernetes.client.CustomObjectsApi().list_cluster_custom_object(
         DEPAPI_GROUP, DEPAPI_VERSION, DEPAPI_PLURAL
     )
-    return [
-        depapi
-        for depapi in depapis["items"]
-        if "deletionTimestamp" not in depapi["metadata"]
-        and safe_get(None, depapi, "spec", "specification", "url") == spec_url
-        and not belongs_to_component(exp_api, quick_get_comp_name(depapi))
-    ]
+    affected = []
+    for depapi in depapis["items"]:
+        if "deletionTimestamp" in depapi["metadata"]:
+            continue
+        provided = available and provides(exp_api, depapi)
+        connected_url = safe_get(None, depapi, "status", "depapiStatus", "url")
+        if not implementationReady(depapi):
+            if provided:
+                affected.append(depapi)
+        elif url and connected_url == url and not provided:
+            affected.append(depapi)
+    return affected
 
 
 # triggered by every change to an ExposedAPI, and once for each existing one when the operator starts
@@ -417,15 +413,14 @@ async def exposedApiEvent(event, body, name, namespace, **kwargs):
     )
     # the resourceVersion makes each event a change, also for an ExposedAPI that was ready before
     provider = f"{namespace}/{name}@{body['metadata']['resourceVersion']}"
-    if available:
-        annotation = {PROVIDER_READY_ANNOTATION: provider}
-    else:
-        annotation = {PROVIDER_GONE_ANNOTATION: f"{exposedApiUrl(body)} {provider}"}
-    for depapi in list_affected_depapis(logw, body, available):
+    for depapi in affected_depapis(body, available):
         depapi_name = depapi["metadata"]["name"]
-        logw.info(
-            f"ExposedAPI is {'ready' if available else 'gone'} for DependentAPI {depapi_name}"
-        )
+        if implementationReady(depapi):
+            annotation = {PROVIDER_GONE_ANNOTATION: f"{exposedApiUrl(body)} {provider}"}
+            logw.info(f"ExposedAPI is gone for DependentAPI {depapi_name}")
+        else:
+            annotation = {PROVIDER_READY_ANNOTATION: provider}
+            logw.info(f"ExposedAPI is ready for DependentAPI {depapi_name}")
         try:
             kubernetes.client.CustomObjectsApi().patch_namespaced_custom_object(
                 DEPAPI_GROUP,

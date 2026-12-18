@@ -347,6 +347,24 @@ async def securityDependentAPIs(spec, body, namespace, name, old=None, **kwargs)
     )
 
 
+# A Component without ExposedAPIs is at this stage before kopf has finished with its creation. kopf then
+# sees no change of the status, so an update handler alone would never create the IdentityConfig.
+@kopf.on.resume(
+    GROUP,
+    VERSION,
+    COMPONENTS_PLURAL,
+    field="status.summary/status.deployment_status",
+    value="In-Progress-IDConfOp",
+    retries=5,
+)
+@kopf.on.create(
+    GROUP,
+    VERSION,
+    COMPONENTS_PLURAL,
+    field="status.summary/status.deployment_status",
+    value="In-Progress-IDConfOp",
+    retries=5,
+)
 @kopf.on.update(
     GROUP,
     VERSION,
