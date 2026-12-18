@@ -14,9 +14,13 @@
 Feature: UC002-F007 Install a component with its sub-resources packaged as separate resources
 
     Scenario: The component is complete when its separately packaged sub-resources are ready
+        # Earlier features leave the 'poc' release installed. This feature runs two product catalogs, and
+        # the CI cluster doesn't have enough CPU for all of them at the same time
+        Given the release 'poc' is not installed
+        And the 'poc' release has finished uninstalling
         # The downstream product catalog that the component's DependentAPI connects to: a component
         # never connects to its own ExposedAPIs
-        Given I install the 'productcatalog-v1' package as release 'd-cat'
+        And I install the 'productcatalog-v1' package as release 'd-cat'
         And the 'd-cat-productcatalogmanagement' component has a deployment status of 'Complete'
         And the release 'ind' is not installed
         When I install the 'productcatalog-independent-subresources-v1' package as release 'ind'
