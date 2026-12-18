@@ -35,7 +35,7 @@ TMFOPnnn-<Name>/<implementation>/
   <operator>-dockerfile      # Dockerfile (NOT named "Dockerfile")
   README.md
   sequenceDiagrams/          # PlantUML diagrams
-  test/                      # Tests and testdata_* fixtures
+  test/                      # Tests, with any fixtures in testdata/
 ```
 
 Newer operators put their code in `docker/src/` with a `docker/Dockerfile` (for example TMFOP005 and
@@ -91,7 +91,7 @@ Only one API operator is enabled in a Canvas at a time.
 - Name Dockerfiles descriptively: `<operator-name>-dockerfile` (or `docker/Dockerfile` in the newer layout)
 - Work on a `feature/*` (or `odaa-*`) branch: only those branch names build the prerelease image the tests pull (see CI in the root `AGENTS.md`)
 - Add PlantUML sequence diagrams in a `sequenceDiagrams/` subdirectory
-- Write tests that load fixture data from `test/testdata_*` folders
+- Write tests, and put any fixture data in a `testdata/` folder beside them
 
 ## Don't
 
