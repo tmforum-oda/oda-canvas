@@ -14,16 +14,13 @@ export const DEPLOYMENT_STATUS_DESCRIPTIONS = {
     'In-Progress-IDConfOp': 'Component controller configuring Identity Management',
     'In-Progress-SecretMan': 'Component controller configuring Secrets Management',
     'In-Progress-DepApi': 'Component controller configuring Dependent APIs',
+    'Deleting': 'Component controller deleting the component\'s sub-resources',
 };
 
-// The identity config operator status was previously written under this key.
-const LEGACY_IDENTITY_STATUS_KEY = 'security_client_add/status.summary/status.deployment_status';
+export const COMPONENT_NAME_LABEL = 'oda.tmforum.org/componentName';
 
-const API_TYPES = [
-    ['coreAPIs', 'coreFunction'],
-    ['managementAPIs', 'managementFunction'],
-    ['securityAPIs', 'securityFunction'],
-];
+// The Component segments, in display order. Each ExposedAPI names its segment in spec.segment.
+const SEGMENTS = ['coreFunction', 'managementFunction', 'securityFunction'];
 
 const TROUBLESHOOTING = colors.grey('Troubleshooting: ');
 
@@ -92,14 +89,48 @@ export function formatDeploymentStatus(deploymentStatus) {
 }
 
 /**
+ * Whether a child resource (ExposedAPI, IdentityConfig, ...) belongs to a component: it has the
+ * oda.tmforum.org/componentName label with the component's name, or an owner reference to it.
+ *
+ * @param {object} child a child custom resource
+ * @param {object} component an ODA Component custom resource
+ * @returns {boolean}
+ */
+export function belongsToComponent(child, component) {
+    const labels = child.metadata?.labels ?? {};
+    if (labels[COMPONENT_NAME_LABEL] === component.metadata?.name) {
+        return true;
+    }
+    return (child.metadata?.ownerReferences ?? []).some(
+        (owner) => owner.kind === 'Component' && owner.uid === component.metadata?.uid,
+    );
+}
+
+/**
+ * The status of an ExposedAPI, as shown by the viewer. The Component status no longer holds a
+ * copy of each API's status (issue #725), so it is read from the ExposedAPI itself.
+ *
+ * @param {object} exposedAPI an ExposedAPI custom resource
+ * @returns {{name: string, url?: string, developerUI?: string, ready: boolean}}
+ */
+export function apiStatus(exposedAPI) {
+    return {
+        name: exposedAPI.metadata?.name,
+        url: exposedAPI.status?.apiStatus?.url,
+        developerUI: exposedAPI.status?.apiStatus?.developerUI,
+        ready: exposedAPI.status?.implementation?.ready === true,
+    };
+}
+
+/**
  * Convert a list of API statuses into the tree format, keyed by API name.
  *
- * @param {object[]|object} apiStatuses the APIs from the component status
+ * @param {object[]} apiStatuses the API statuses from apiStatus
  * @returns {object} the tree nodes for the APIs
  */
 export function formatApiStatuses(apiStatuses) {
     const output = {};
-    for (const status of Object.values(apiStatuses ?? {})) {
+    for (const status of apiStatuses ?? []) {
         const node = {
             url: status.url ? colors.blue(status.url) : colors.yellow('Not created yet'),
             ready: status.ready === true ? colors.green('true') : colors.yellow('false'),
@@ -113,35 +144,53 @@ export function formatApiStatuses(apiStatuses) {
 }
 
 /**
- * @param {object} status the component status
- * @returns {object|undefined} the identity config status, if present
+ * @param {object} component an ODA Component custom resource
+ * @param {object} children the child resources in the component's namespace
+ * @returns {object[]} the statuses of the component's ExposedAPIs
  */
-function getIdentityStatus(status) {
-    return status.identityConfig ?? status[LEGACY_IDENTITY_STATUS_KEY];
+function componentApis(component, children) {
+    return (children.exposedAPIs ?? [])
+        .filter((exposedAPI) => belongsToComponent(exposedAPI, component))
+        .map((exposedAPI) => ({ ...apiStatus(exposedAPI), segment: exposedAPI.spec?.segment }));
+}
+
+/**
+ * @param {object} component an ODA Component custom resource
+ * @param {object} children the child resources in the component's namespace
+ * @returns {object|undefined} the status of the component's IdentityConfig, if present
+ */
+function getIdentityStatus(component, children) {
+    const identityConfig = (children.identityConfigs ?? []).find(
+        (child) => child.metadata?.name === component.metadata?.name && belongsToComponent(child, component),
+    );
+    return identityConfig?.status?.identityConfig;
 }
 
 /**
  * Build the treeify object describing the APIs and Identity Management of a
- * component.
+ * component, from its child ExposedAPI and IdentityConfig resources.
  *
  * @param {object} component an ODA Component custom resource
+ * @param {{exposedAPIs?: object[], identityConfigs?: object[]}} children the
+ *     ExposedAPIs and IdentityConfigs in the component's namespace
  * @returns {object} the tree object
  */
-export function buildComponentTree(component) {
-    const status = component.status ?? {};
+export function buildComponentTree(component, children = {}) {
     const tree = {};
+    const apis = componentApis(component, children);
 
     const apiObj = {};
-    for (const [statusKey, label] of API_TYPES) {
-        if (status[statusKey] && Object.keys(status[statusKey]).length > 0) {
-            apiObj[colors.gray(label)] = formatApiStatuses(status[statusKey]);
+    for (const segment of SEGMENTS) {
+        const segmentApis = apis.filter((api) => (api.segment ?? 'coreFunction') === segment);
+        if (segmentApis.length > 0) {
+            apiObj[colors.gray(segment)] = formatApiStatuses(segmentApis);
         }
     }
     if (Object.keys(apiObj).length > 0) {
         tree[colors.gray('APIs')] = apiObj;
     }
 
-    const identity = getIdentityStatus(status);
+    const identity = getIdentityStatus(component, children);
     if (identity && typeof identity === 'object') {
         const identityNode = {};
         if (identity.identityProvider) {
@@ -155,26 +204,23 @@ export function buildComponentTree(component) {
     return tree;
 }
 
-function allApis(status) {
-    return API_TYPES.flatMap(([statusKey]) => Object.values(status?.[statusKey] ?? {}));
-}
-
 /**
  * Create troubleshooting hints for components that are stuck in progress.
  *
  * @param {string} deploymentStatus the component's deployment status
  * @param {object} component an ODA Component custom resource
+ * @param {{exposedAPIs?: object[]}} children the ExposedAPIs in the component's namespace
  * @returns {string} the troubleshooting text, or '' if there is nothing to add
  */
-export function createTroubleshootingText(deploymentStatus, component) {
+export function createTroubleshootingText(deploymentStatus, component, children = {}) {
     let text = '';
     if (deploymentStatus === 'In-Progress-CompCon') {
         text += TROUBLESHOOTING + colors.yellow('Component controller is still configuring APIs.') + '\n';
-        const apis = allApis(component.status);
+        const apis = componentApis(component, children);
         if (!apis.every((api) => api.url)) {
             text += TROUBLESHOOTING
                 + colors.yellow('Not all APIs have a valid URL. If this problem persists, check the ')
-                + 'api.oda.tmforum.org'
+                + 'exposedapis.oda.tmforum.org'
                 + colors.yellow(' custom resource and the configuration of any Service Mesh and/or API Gateway that is being used.')
                 + '\n';
         }

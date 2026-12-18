@@ -15,6 +15,14 @@ the operator:
   4. On a match, patches the DependentAPI status (url, implementation.ready)
      and creates or updates the corresponding Service Inventory entry.
 
+Every poll also compares the DependentAPIs with the ExposedAPIs in the cluster:
+
+  - A DependentAPI whose ExposedAPI was removed, or isn't ready any more, is disconnected:
+    not ready, without a url and without a Service Inventory entry.
+  - When an ExposedAPI becomes ready, the operator asks Keycloak which waiting components hold a
+    role on its component, and connects those. Keycloak sends no new event for a role that was
+    granted before.
+
 The polling loop is implemented as a startup-managed background task, giving a
 single continuous loop per operator instance that is independent of any
 application-level CRD objects.
@@ -32,8 +40,8 @@ Code structure:
   Keycloak helpers       — UUID → component name resolution with caching
   Service Inventory      — create/update canvas-info-service entries
   DependentAPI status    — patch DependentAPI ready status
-  Component status       — propagate DependentAPI ready/url back to parent Component
   Event processing       — reduce, deduplicate, log, and act on events
+  Provider changes       — disconnect and reconnect when ExposedAPIs go away and come back
   Kopf handlers          — startup, cleanup, liveness probe, and polling task
 
 Environment variables (supplied via ConfigMap and Secret):
@@ -92,7 +100,6 @@ DEPAPI_GROUP = "oda.tmforum.org"
 DEPAPI_VERSION = "v1"
 DEPAPI_PLURAL = "dependentapis"
 EXPAPI_PLURAL = "exposedapis"
-COMPONENTS_PLURAL = "components"
 HTTP_NOT_FOUND = 404
 COMPONENT_NAME_LABEL = "oda.tmforum.org/componentName"
 """Label used on DependentAPI and ExposedAPI resources to identify their parent component."""
@@ -166,6 +173,8 @@ def _is_matching_exposed_api(exp_api: dict, depapi_spec_url: str) -> bool:
     )
     if exp_url != depapi_spec_url:
         return False
+    if safe_get(None, exp_api, "metadata", "deletionTimestamp"):
+        return False
     return exp_api.get("status", {}).get("implementation", {}).get("ready") is True
 
 
@@ -231,35 +240,6 @@ def _patch_dependent_api(
         logw.warning(
             "Could not patch DependentAPI status",
             f"depapi={name} namespace={namespace} error={e}",
-        )
-
-
-def _patch_component(
-    namespace: str,
-    name: str,
-    component: dict,
-    handler_name: str,
-    logw: LogWrapper,
-) -> None:
-    """Apply a patch to the parent Component resource."""
-    try:
-        k8s_custom = kubernetes.client.CustomObjectsApi()
-        k8s_custom.patch_namespaced_custom_object(
-            group=DEPAPI_GROUP,
-            version=DEPAPI_VERSION,
-            namespace=namespace,
-            plural=COMPONENTS_PLURAL,
-            name=name,
-            body=component,
-        )
-        logw.info(
-            "Component status patched",
-            f"component={name} namespace={namespace} handler={handler_name}",
-        )
-    except ApiException as e:
-        logw.warning(
-            "Could not patch Component status",
-            f"component={name} namespace={namespace} error={e}",
         )
 
 
@@ -504,9 +484,6 @@ def _set_dependent_api_ready(
         patch_body["status"]["depapiStatus"]["svcInvID"] = svc_id
 
     _patch_dependent_api(k8s_custom, namespace, name, patch_body, logw)
-    _propagate_depapi_to_component(
-        logw, depapi, {"url": url, "ready": True}, "_set_dependent_api_ready"
-    )
 
 
 def _set_dependent_api_not_ready(
@@ -552,88 +529,6 @@ def _set_dependent_api_not_ready(
     patch_body["status"]["implementation"] = {"ready": False}
 
     _patch_dependent_api(k8s_custom, namespace, name, patch_body, logw)
-    _propagate_depapi_to_component(
-        logw, depapi, {"url": None, "ready": False}, "_set_dependent_api_not_ready"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Component status
-# ---------------------------------------------------------------------------
-
-
-def _propagate_depapi_to_component(
-    logw: LogWrapper,
-    depapi: dict,
-    updates: dict,
-    handler_name: str,
-) -> None:
-    """Propagate DependentAPI status changes to the parent Component resource.
-
-    Finds the entry in coreDependentAPIs / managementDependentAPIs /
-    securityDependentAPIs matching the DependentAPI uid and applies the
-    given updates dict (e.g. ``{'url': url, 'ready': True}``).
-
-    Silently returns if the DependentAPI has no owner reference, or if the
-    parent Component cannot be found.
-
-    Args:
-        logw:         Shared LogWrapper instance.
-        depapi:       Full DependentAPI resource dict (as returned by the K8s API).
-        updates:      Key/value pairs to merge into the matching status array entry.
-        handler_name: Name of the calling function, used for log messages.
-    """
-    meta = depapi.get("metadata", {})
-    owner_refs = meta.get("ownerReferences", [])
-    if not owner_refs:
-        return
-
-    parent_component_name = owner_refs[0]["name"]
-    dep_api_uid = meta.get("uid")
-    namespace = meta.get("namespace", "components")
-
-    try:
-        k8s_custom = kubernetes.client.CustomObjectsApi()
-        parent_component = k8s_custom.get_namespaced_custom_object(
-            group=DEPAPI_GROUP,
-            version=DEPAPI_VERSION,
-            namespace=namespace,
-            plural=COMPONENTS_PLURAL,
-            name=parent_component_name,
-        )
-    except ApiException as e:
-        if e.status == HTTP_NOT_FOUND:
-            logw.warning(
-                "Parent component not found — skipping status propagation",
-                f"component={parent_component_name} namespace={namespace}",
-            )
-            return
-        logw.warning("Error fetching parent component", str(e))
-        return
-
-    component_status = parent_component.get("status", {})
-    for segment_key in (
-        "coreDependentAPIs",
-        "managementDependentAPIs",
-        "securityDependentAPIs",
-    ):
-        entries = component_status.get(segment_key, [])
-        for entry in entries:
-            if entry.get("uid") == dep_api_uid:
-                entry.update(updates)
-                logw.info(
-                    "Propagating DependentAPI status to parent component",
-                    f"component={parent_component_name} segment={segment_key} "
-                    f"updates={updates} handler={handler_name}",
-                )
-                _patch_component(
-                    namespace,
-                    parent_component_name,
-                    parent_component,
-                    handler_name,
-                    logw,
-                )
-                return
 
 
 # ---------------------------------------------------------------------------
@@ -700,7 +595,17 @@ def _process_depapi_matches(
     """For each DependentAPI of user_component, find a matching ExposedAPI on
     target_component, log the outcome, and patch the DependentAPI on CREATE/UPDATE.
     On DELETE, clears the url, svcInvID, and ready status from any matched DependentAPI.
+
+    A component never depends on its own ExposedAPIs, so a role that it holds on its own
+    client never matches.
     """
+    if user_component and user_component == target_component:
+        logw.info(
+            f"CLIENT_ROLE_MAPPING {op_type} — skipped, role is on the component's own client",
+            f"user-component={user_component}",
+        )
+        return
+
     for depapi in dependent_apis:
         meta = depapi.get("metadata", {})
         spec = depapi.get("spec", {})
@@ -753,6 +658,108 @@ def _process_event(
     _process_depapi_matches(
         logw, op_type, user_component, target_component, dependent_apis, k8s_custom
     )
+
+
+# ---------------------------------------------------------------------------
+# Provider changes
+# ---------------------------------------------------------------------------
+
+
+def _list_all(k8s_custom: kubernetes.client.CustomObjectsApi, plural: str) -> list:
+    """List a resource type in all namespaces.
+
+    Raises an error if that fails: an empty list would disconnect every DependentAPI.
+    """
+    return k8s_custom.list_cluster_custom_object(
+        group=DEPAPI_GROUP, version=DEPAPI_VERSION, plural=plural
+    )["items"]
+
+
+def _ready_providers(depapi: dict, exposed_apis: list) -> list:
+    """Return the ready ExposedAPIs on other components that a DependentAPI could connect to."""
+    spec_url = _extract_spec_url(depapi.get("spec", {}))
+    if not spec_url:
+        return []
+    return [
+        api
+        for api in exposed_apis
+        if _is_matching_exposed_api(api, spec_url)
+        and _component_of(api)
+        and _component_of(api) != _component_of(depapi)
+        and _url_of(api)
+    ]
+
+
+def _component_of(resource: dict) -> str | None:
+    return safe_get(None, resource, "metadata", "labels", COMPONENT_NAME_LABEL)
+
+
+def _url_of(exp_api: dict) -> str | None:
+    return safe_get(None, exp_api, "status", "apiStatus", "url")
+
+
+def _is_connected(depapi: dict) -> bool:
+    return safe_get(None, depapi, "status", "implementation", "ready") is True
+
+
+def _disconnect_from_lost_providers(
+    logw: LogWrapper, k8s_custom: kubernetes.client.CustomObjectsApi
+) -> None:
+    """Disconnect the DependentAPIs whose ExposedAPI was removed or isn't ready any more."""
+    # List the DependentAPIs first. The other way round, one that connects between the two calls
+    # could have a provider that isn't in the list of ExposedAPIs yet.
+    depapis = _list_all(k8s_custom, DEPAPI_PLURAL)
+    exposed_apis = _list_all(k8s_custom, EXPAPI_PLURAL)
+    for depapi in depapis:
+        if not _is_connected(depapi) or "deletionTimestamp" in depapi["metadata"]:
+            continue
+        url = safe_get(None, depapi, "status", "depapiStatus", "url")
+        if url in [_url_of(api) for api in _ready_providers(depapi, exposed_apis)]:
+            continue
+        logw.info(
+            "ExposedAPI is gone or not ready",
+            f"depapi={depapi['metadata']['name']} url={url}",
+        )
+        _set_dependent_api_not_ready(logw, depapi, k8s_custom)
+
+
+def _connect_to_ready_providers(
+    logw: LogWrapper,
+    token: str,
+    kc: Keycloak,
+    realm: str,
+    k8s_custom: kubernetes.client.CustomObjectsApi,
+    checked: set,
+) -> None:
+    """Connect the waiting DependentAPIs to ExposedAPIs that their component already has a role for.
+
+    checked holds the pairs of DependentAPI and ready ExposedAPI that have no role. A role that is
+    granted later comes as an event, so Keycloak is only asked about a pair again after the
+    ExposedAPI wasn't ready for a while.
+    """
+    exposed_apis = _list_all(k8s_custom, EXPAPI_PLURAL)
+    pairs = [
+        (
+            (depapi["metadata"]["uid"], api["metadata"]["uid"], _url_of(api)),
+            depapi,
+            api,
+        )
+        for depapi in _list_all(k8s_custom, DEPAPI_PLURAL)
+        if _component_of(depapi) and "deletionTimestamp" not in depapi["metadata"]
+        for api in _ready_providers(depapi, exposed_apis)
+    ]
+    checked &= {key for key, _, _ in pairs}
+    connected = {
+        depapi["metadata"]["uid"] for _, depapi, _ in pairs if _is_connected(depapi)
+    }
+    for key, depapi, api in pairs:
+        if key in checked or key[0] in connected:
+            continue
+        if kc.has_client_role(token, realm, _component_of(depapi), _component_of(api)):
+            _set_dependent_api_ready(logw, depapi, _url_of(api), k8s_custom)
+            connected.add(key[0])
+        else:
+            checked.add(key)
 
 
 # ---------------------------------------------------------------------------
@@ -898,6 +905,9 @@ async def keycloak_admin_event_poller(stop_event: asyncio.Event, logger):
     # so today's events always re-appear.  Deduplicate with a composite key.
     seen_events: set = set()
 
+    # Pairs of DependentAPI and ready ExposedAPI without a role: see _connect_to_ready_providers.
+    checked: set = set()
+
     logw.info(
         "Keycloak admin event poller task started",
         f"realm={keycloak_realm} interval={POLL_INTERVAL_SECONDS}s "
@@ -905,6 +915,12 @@ async def keycloak_admin_event_poller(stop_event: asyncio.Event, logger):
     )
 
     while not stop_event.is_set():
+        try:
+            # First, and on its own: this doesn't need Keycloak.
+            _disconnect_from_lost_providers(logw, k8s_custom)
+        except Exception as e:
+            logw.exception("Error looking for removed ExposedAPIs", e)
+
         try:
             poll_started_at: int = int(time.time() * 1000)
 
@@ -940,6 +956,11 @@ async def keycloak_admin_event_poller(stop_event: asyncio.Event, logger):
                 )
 
             last_poll_time = poll_started_at
+
+            # After the events, which may have revoked a role.
+            _connect_to_ready_providers(
+                logw, token, kc, keycloak_realm, k8s_custom, checked
+            )
 
         except Exception as e:
             logw.exception("Error polling Keycloak admin events", e)

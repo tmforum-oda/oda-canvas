@@ -259,3 +259,126 @@ Then('I should see the {string} DependentAPI resource on the {string} component 
 
 
 });
+
+/**
+ * Wait until a DependentAPI has the given specification, for example after the component was upgraded.
+ *
+ * @param {string} DependentAPIName - The name of the DependentAPI.
+ * @param {string} componentName - The name of the component that the DependentAPI belongs to.
+ * @param {string} specificationUrl - The url of the specification.
+ */
+Then('I should see the {string} DependentAPI resource on the {string} component with specification {string}', {timeout : API_DEPLOY_TIMEOUT + TIMEOUT_BUFFER}, async function (DependentAPIName, componentName, specificationUrl) {
+  const startTime = performance.now()
+  let url
+  do {
+    if (url) await new Promise(resolve => setTimeout(resolve, 500))
+    const dependentAPI = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, global.namespace || NAMESPACE)
+    url = dependentAPI?.spec?.specification?.url || 'none'
+  } while (url !== specificationUrl && performance.now() - startTime < API_DEPLOY_TIMEOUT)
+  assert.equal(url, specificationUrl, `The '${DependentAPIName}' DependentAPI should have the changed specification`)
+});
+
+/**
+ * Assert that a DependentAPI isn't ready, because no other component provides the API yet.
+ *
+ * @param {string} DependentAPIName - The name of the DependentAPI.
+ * @param {string} componentName - The name of the component that the DependentAPI belongs to.
+ */
+Then('the {string} DependentAPI resource on the {string} component should not be ready', async function (DependentAPIName, componentName) {
+  const dependentAPI = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, global.namespace || NAMESPACE)
+  assert.ok(dependentAPI, `The '${DependentAPIName}' DependentAPI on the '${componentName}' component should exist`)
+  assert.notStrictEqual(dependentAPI.status?.implementation?.ready, true, `The '${DependentAPIName}' DependentAPI should not be ready, but it is connected to '${dependentAPI.status?.depapiStatus?.url}'`)
+});
+
+/**
+ * Assert that a ready DependentAPI is connected to an ExposedAPI with the same specification on
+ * another component. A component never connects to its own ExposedAPIs, even when one of them provides the API it depends on.
+ *
+ * @param {string} DependentAPIName - The name of the DependentAPI.
+ * @param {string} componentName - The name of the component that the DependentAPI belongs to.
+ */
+Then('the {string} DependentAPI resource on the {string} component should be connected to another component', {timeout : API_READY_TIMEOUT + TIMEOUT_BUFFER}, async function (DependentAPIName, componentName) {
+  const namespace = global.namespace || NAMESPACE
+  const startTime = performance.now()
+  let url, providers
+  // After the specification has changed, the DependentAPI keeps its old provider for a moment
+  do {
+    if (providers) await new Promise(resolve => setTimeout(resolve, 1000))
+    const dependentAPI = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, namespace)
+    url = dependentAPI?.status?.depapiStatus?.url
+    providers = (await resourceInventoryUtils.getExposedAPIResources(namespace))
+      .filter(exposedAPI => url && exposedAPI.status?.apiStatus?.url === url && exposedAPI.spec?.specification?.url === dependentAPI.spec?.specification?.url)
+      .map(exposedAPI => exposedAPI.metadata.labels?.['oda.tmforum.org/componentName'])
+  } while (providers.length === 0 && performance.now() - startTime < API_READY_TIMEOUT)
+  assert.ok(providers.length > 0, `The '${DependentAPIName}' DependentAPI should be connected to an ExposedAPI with its specification in namespace '${namespace}', but its url is '${url}'`)
+  assert.ok(!providers.includes(componentName), `The '${DependentAPIName}' DependentAPI should not be connected to its own component '${componentName}'`)
+  console.log(`✅ The '${DependentAPIName}' DependentAPI is connected to the '${providers.join(', ')}' component`)
+});
+
+/**
+ * Wait until a DependentAPI is disconnected: not ready, and without a url.
+ *
+ * @param {string} DependentAPIName - The name of the DependentAPI.
+ * @param {string} componentName - The name of the component that the DependentAPI belongs to.
+ */
+Then('the {string} DependentAPI resource on the {string} component should be disconnected', {timeout : API_READY_TIMEOUT + TIMEOUT_BUFFER}, async function (DependentAPIName, componentName) {
+  const startTime = performance.now()
+  let status
+  do {
+    if (status) await new Promise(resolve => setTimeout(resolve, 500))
+    const dependentAPI = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, global.namespace || NAMESPACE)
+    assert.ok(dependentAPI, `The '${DependentAPIName}' DependentAPI on the '${componentName}' component should exist`)
+    status = dependentAPI.status || {}
+  } while ((status.implementation?.ready !== false || status.depapiStatus?.url) && performance.now() - startTime < API_READY_TIMEOUT)
+  assert.strictEqual(status.implementation?.ready, false, `The '${DependentAPIName}' DependentAPI should not be ready`)
+  assert.ok(!status.depapiStatus?.url, `The '${DependentAPIName}' DependentAPI should have no url, but it is '${status.depapiStatus?.url}'`)
+});
+
+/**
+ * Assert that the Canvas service inventory has an entry for a DependentAPI, with its url, or that it has none.
+ *
+ * @param {string} have - 'have' or 'not have'.
+ * @param {string} DependentAPIName - The name of the DependentAPI.
+ * @param {string} componentName - The name of the component that the DependentAPI belongs to.
+ */
+Then(/^the service inventory should (have|not have) an entry for the '([^']*)' DependentAPI on the '([^']*)' component$/, async function (have, DependentAPIName, componentName) {
+  const entries = await resourceInventoryUtils.getServiceInventoryEntries(componentName, DependentAPIName)
+  assert.equal(entries.length, have === 'have' ? 1 : 0, `The service inventory should ${have} an entry for the '${DependentAPIName}' DependentAPI, but it has ${entries.length}`)
+  if (have === 'have') {
+    const dependentAPI = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, global.namespace || NAMESPACE)
+    const url = entries[0].serviceCharacteristic.find(item => item.name === 'url')?.value
+    assert.equal(url, dependentAPI.status.depapiStatus.url, 'The service inventory should have the url of the DependentAPI')
+  }
+});
+
+/**
+ * Stop or start the implementation of an ExposedAPI: scale the Deployment behind its service to 0 or 1 replicas.
+ *
+ * @param {string} ExposedAPIName - The name of the ExposedAPI.
+ * @param {string} componentName - The name of the component that the ExposedAPI belongs to.
+ * @param {string} action - 'stopped' or 'started'.
+ */
+When(/^the implementation of the '([^']*)' ExposedAPI on the '([^']*)' component is (stopped|started)$/, async function (ExposedAPIName, componentName, action) {
+  const namespace = global.namespace || NAMESPACE
+  const exposedAPI = await resourceInventoryUtils.getExposedAPIResource(ExposedAPIName, componentName, namespace)
+  assert.ok(exposedAPI, `The '${ExposedAPIName}' ExposedAPI on the '${componentName}' component should exist`)
+  await resourceInventoryUtils.scaleServiceDeployment(exposedAPI.spec.implementation, namespace, action === 'started' ? 1 : 0)
+});
+
+/**
+ * Wait until the API operator has set an ExposedAPI to ready or to not ready.
+ *
+ * @param {string} ExposedAPIName - The name of the ExposedAPI.
+ * @param {string} componentName - The name of the component that the ExposedAPI belongs to.
+ * @param {string} status - 'ready' or 'not ready'.
+ */
+Then(/^the '([^']*)' ExposedAPI resource on the '([^']*)' component should be '(ready|not ready)'$/, {timeout : API_READY_TIMEOUT + TIMEOUT_BUFFER}, async function (ExposedAPIName, componentName, status) {
+  const startTime = performance.now()
+  let ready
+  do {
+    if (ready !== undefined) await new Promise(resolve => setTimeout(resolve, 500))
+    const exposedAPI = await resourceInventoryUtils.getExposedAPIResource(ExposedAPIName, componentName, global.namespace || NAMESPACE)
+    ready = exposedAPI?.status?.implementation?.ready ?? null
+  } while (ready !== (status === 'ready') && performance.now() - startTime < API_READY_TIMEOUT)
+  assert.strictEqual(ready, status === 'ready', `The '${ExposedAPIName}' ExposedAPI on the '${componentName}' component should be ${status}`)
+});

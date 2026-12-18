@@ -8,8 +8,13 @@ When a component's service account is granted a client role in Keycloak, the ope
 
 1. Identifies the **user-component** (whose service account receives the role) and the **target-component** (which owns the role's Keycloak client).
 2. Lists all `DependentAPI` resources owned by the user-component.
-3. For each `DependentAPI`, searches for a matching ready `ExposedAPI` on the target-component, matched by specification URL and `apiType: openapi`.
+3. For each `DependentAPI`, searches for a matching ready `ExposedAPI` on the target-component, matched by specification URL and `apiType: openapi`. A role on the component's own client is skipped: a component never connects to its own ExposedAPIs.
 4. On a match, patches the `DependentAPI` status (`implementation.ready`, `depapiStatus.url`) and creates or updates the corresponding entry in the Canvas Service Inventory.
+
+Every poll also compares the DependentAPIs with the ExposedAPIs in the cluster:
+
+- When the connected `ExposedAPI` is removed, or isn't ready any more, the `DependentAPI` is disconnected: it isn't ready, and loses its url and its Service Inventory entry.
+- When an `ExposedAPI` becomes ready, the operator asks Keycloak whether the components that wait for it already hold a role on its component, and connects those that do. This reconnects a dependency after its provider was away, and connects one whose role was granted before the API was ready.
 
 This approach ties dependency resolution to Keycloak role grants, meaning a component's dependency is only resolved after authorization has been explicitly granted — demonstrating a more production-like environment where API access is policy-controlled.
 
@@ -23,18 +28,25 @@ Keycloak Admin Events API
         ▼
 keycloak_admin_event_poller (background task)
         │
+        ├─ _disconnect_from_lost_providers()
+        │       └─ for each DependentAPI without its ExposedAPI: _set_dependent_api_not_ready()
+        │
         ├─ _resolve_event_components()
         │       ├─ user UUID  → service-account username → user-component name
         │       └─ client UUID → clientId                → target-component name
         │
         ├─ _log_role_mapping_event()
         │
-        └─ _process_depapi_matches()
-                ├─ list DependentAPIs for user-component
-                ├─ for each: _find_matching_exposed_api() on target-component
-                └─ on match: _set_dependent_api_ready()
-                        ├─ _update_service_inventory()  (Canvas Info Service)
-                        └─ _patch_dependent_api()       (k8s status patch)
+        ├─ _process_depapi_matches()
+        │       ├─ list DependentAPIs for user-component
+        │       ├─ for each: _find_matching_exposed_api() on target-component
+        │       └─ on match: _set_dependent_api_ready()
+        │               ├─ _update_service_inventory()  (Canvas Info Service)
+        │               └─ _patch_dependent_api()       (k8s status patch)
+        │
+        └─ _connect_to_ready_providers()
+                └─ for each waiting DependentAPI and newly ready ExposedAPI:
+                   has_client_role() in Keycloak, then _set_dependent_api_ready()
 ```
 
 ## Key Files

@@ -15,7 +15,8 @@ type: application
 # This is the chart version. This version number should be incremented each time you make changes
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
-version: 1.4.5
+version: 2.0.0
+# version: 2.0.0 - issue 725 - Component status holds only summary/status.deployment_status, calculated from the status of the child resources; an existing DependentAPI is updated when the Component changes it (issue 734). Needs version 2 of the other Canvas operators
 # version: 1.4.5 - issue 663 - optional dependent APIs (required: false) no longer block the Complete deployment status
 # version: 1.4.4 - issue 656 - add oda.tmforum.org operator labels so Canvas Portal v2 discovers the operator
 # version: 1.4.3 - updated component crd schema to allow multiple versions of an api under coreFunction and supporting functions

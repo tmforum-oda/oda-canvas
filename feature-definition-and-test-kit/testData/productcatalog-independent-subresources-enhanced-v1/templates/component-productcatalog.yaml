@@ -1,0 +1,26 @@
+{{- /*
+The Component declares only its metadata. Its ExposedAPIs, DependentAPI and IdentityConfig are
+packaged as separate templates in this chart (ADR-0022), each labelled with
+oda.tmforum.org/componentName so the Canvas links it to this Component.
+*/}}
+apiVersion: oda.tmforum.org/v1
+kind: Component
+metadata:
+  name: {{.Release.Name}}-{{.Values.component.name}}
+  labels:
+    oda.tmforum.org/componentName: {{.Release.Name}}-{{.Values.component.name}}
+spec:
+  componentMetadata:
+    id: {{.Values.component.id}}
+    name: {{.Values.component.name}}
+    functionalBlock: {{.Values.component.functionalBlock}}
+    publicationDate: {{.Values.component.publicationDate}}
+    status: specified
+    version: {{.Values.component.version}}
+    description: "Simple Product Catalog ODA-Component from Open-API reference implementation, with its sub-resources packaged separately."
+    maintainers:
+    - name: Lester Thomas
+      email: lester.thomas@vodafone.com
+    owners:
+      - name: Lester Thomas
+        email: lester.thomas@vodafone.com

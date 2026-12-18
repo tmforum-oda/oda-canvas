@@ -167,9 +167,11 @@ def configure(settings: kopf.OperatorSettings, **_):
 #     value='In-Progress-IDConfOp',
 #     retries=5
 # )
-@kopf.on.resume(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL, retries=5)
-@kopf.on.create(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL, retries=5)
-@kopf.on.update(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL, retries=5)
+# No limit on the retries. An IdentityConfig that is packaged separately in the component's Helm chart exists
+# before the component's own API is running, and the listener can only be registered once it is.
+@kopf.on.resume(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL)
+@kopf.on.create(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL)
+@kopf.on.update(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL)
 def identityConfig(
     meta, spec, status, body, namespace, labels, name, old, new, **kwargs
 ):
@@ -323,54 +325,9 @@ def identityConfig(
     # Log all currently registered listeners
     log_all_registered_listeners()
 
-    # update the status value to the parent component object
-    if "ownerReferences" in meta.keys():
-        # str | the custom object's name
-        parent_component_name = meta["ownerReferences"][0]["name"]
-
-        try:
-            custom_objects_api = kubernetes.client.CustomObjectsApi()
-            parent_component = custom_objects_api.get_namespaced_custom_object(
-                GROUP,
-                VERSION,
-                namespace,
-                COMPONENTS_PLURAL,
-                parent_component_name,
-            )
-        except ApiException as e:
-            # Cant find parent component (if component in same chart as other kubernetes resources it may not be created yet)
-            if e.status == HTTP_NOT_FOUND:
-                raise kopf.TemporaryError(
-                    "Cannot find parent component " + parent_component_name
-                )
-            else:
-                logw.error(
-                    f"Exception when calling custom_objects_api.get_namespaced_custom_object: {e}"
-                )
-
-        parent_component["status"]["identityConfig"] = status_value
-
-        try:
-            api_response = custom_objects_api.patch_namespaced_custom_object(
-                GROUP,
-                VERSION,
-                namespace,
-                COMPONENTS_PLURAL,
-                parent_component_name,
-                parent_component,
-            )
-            logw.debug(f"patchComponent: {api_response}")
-        except ApiException as e:
-            logw.warning(
-                f"Exception when calling api_instance.patch_namespaced_custom_object for component {name}"
-            )
-            raise kopf.TemporaryError(
-                "Exception when calling api_instance.patch_namespaced_custom_object for component "
-                + name
-            )
-
-    # the return value is added to the status field of the k8s object
-    # under securityRoles parameter (corresponds to function name)
+    # the return value is added to the status field of the IdentityConfig under identityConfig
+    # (the function name). The Component operator reads it from there to work out the Component's
+    # deployment status: it is not copied into the Component.
     return status_value
 
 

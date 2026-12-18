@@ -1,0 +1,10 @@
+apiVersion: v2
+name: dependentapitest
+description: BDD test chart - a Component with no workload, only a DependentAPI in each of its three segments
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+# BDD test chart dependent-apis-v1, used by
+# feature-definition-and-test-kit/features/UC007-F006-Dependent-APIs-Update-Dependent-API.feature.
+# It isn't based on a reference component: it holds only the Component, so it needs no CPU or memory.
+# productcatalog-v1 provides the API of every DependentAPI.

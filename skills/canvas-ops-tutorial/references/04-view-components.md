@@ -73,13 +73,15 @@ Parse the JSON output and present a table with these fields per component:
 | Name | `.metadata.name` | Component name |
 | Namespace | `.metadata.namespace` | Deployment namespace |
 | Deployment Status | `.status['summary/status'].deployment_status` | One of: `In-Progress-CompCon`, `In-Progress-IDConfOp`, `In-Progress-SecretMan`, `In-Progress-DepApi`, `Complete` |
-| Core APIs | `.status.coreAPIs` (count + readiness) | Number of core ExposedAPIs and how many are ready |
-| Management APIs | `.status.managementAPIs` (count + readiness) | Number of management ExposedAPIs and how many are ready |
-| Security APIs | `.status.securityAPIs` (count + readiness) | Number of security ExposedAPIs and how many are ready |
-| Core Dependent APIs | `.status.coreDependentAPIs` (count + readiness) | Number of core DependentAPIs and how many are ready |
+| APIs | ExposedAPIs labelled `oda.tmforum.org/componentName=<name>` (count + readiness) | Number of ExposedAPIs, per `spec.segment`, and how many have `.status.implementation.ready: true` |
+| Dependent APIs | DependentAPIs labelled `oda.tmforum.org/componentName=<name>` (count + readiness) | Number of DependentAPIs and how many have `.status.implementation.ready: true` |
 | Pending Optional Dependent APIs | `.status['summary/status'].optionalDependentAPIsPending` | Number of optional DependentAPIs (`required: false`) that are not yet resolved; they don't block `Complete` |
-| Published Events | `.status.publishedEvents` (count) | Number of published event notifications |
-| Subscribed Events | `.status.subscribedEvents` (count) | Number of subscribed event notifications |
+
+The deployment status, and the number of optional DependentAPIs that are still pending, are the only status the Component holds. Each child resource (ExposedAPI, DependentAPI, IdentityConfig, SecretsManagement) reports its own status, and the Component Operator works both out from them. To count the APIs, list the children of all components in one call:
+
+```bash
+kubectl get exposedapis,dependentapis -n components -L oda.tmforum.org/componentName
+```
 
 ## Deployment Status Progression
 
@@ -135,12 +137,18 @@ After showing the summary, offer to drill into a specific component:
 kubectl get component <name> -n components -o yaml
 ```
 
+The Component's status holds only `deployment_status` and `optionalDependentAPIsPending`, in `.status['summary/status']`. Read the status of its parts from its child resources:
+
+```bash
+kubectl get exposedapis,dependentapis,identityconfigs,secretsmanagements -n components -l oda.tmforum.org/componentName=<name> -o yaml
+```
+
 Interpret the YAML output to show:
 
-- `.status['summary/status']` — full summary including API URL summaries and developer UI URLs
-- `.status.coreAPIs[]` — each API's name, url, developerUI, ready status
-- `.status.identityConfig` — identity provider and listener status
-- `.status.securitySecretsManagement` — secrets ready status
+- ExposedAPIs: `.spec.segment` (coreFunction, managementFunction or securityFunction), `.status.apiStatus.url`, `.status.apiStatus.developerUI` and `.status.implementation.ready`
+- DependentAPIs: `.status.depapiStatus.url` and `.status.implementation.ready`
+- IdentityConfig: `.status.identityConfig` — identity provider and listener status
+- SecretsManagement (if the component requests one): `.status.implementation.ready`
 
 After the drill-down, explain what each status section means:
 - **Core APIs with URLs** — these are the ExposedAPIs that the API Operator has configured through the API Gateway. The URL is the public-facing endpoint.
