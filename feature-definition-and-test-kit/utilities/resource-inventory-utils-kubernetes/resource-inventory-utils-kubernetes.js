@@ -455,6 +455,34 @@ const resourceInventoryUtils = {
   },
 
   /**
+   * Function that sets the implementation ready status of an ExposedAPI resource
+   * @param    {String} inResourceName    Name of the ExposedAPI resource
+   * @param    {String} inNamespace       Namespace where the component instance is running
+   * @param    {Boolean} inReady          The new ready status
+   */
+  setExposedAPIReady: async function (inResourceName, inNamespace, inReady) {
+    const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
+    const options = { headers: { 'Content-Type': 'application/merge-patch+json' } }
+    await k8sCustomApi.patchNamespacedCustomObject(GROUP, VERSION, inNamespace, EXPOSED_APIS_PLURAL, inResourceName,
+      { status: { implementation: { ready: inReady } } }, undefined, undefined, undefined, options)
+  },
+
+  /**
+   * Function that returns the entries of the Canvas service inventory for a dependency of a component
+   * @param    {String} inComponentName   Name of the component instance
+   * @param    {String} inDependencyName  Name of the dependency in the component specification
+   * @return   {Object[]}                 The TMF638 Service resources, empty when there are none
+   */
+  getServiceInventoryEntries: async function (inComponentName, inDependencyName) {
+    const k8sCoreApi = kc.makeApiClient(k8s.CoreV1Api)
+    // through the Kubernetes API server, because the service is only reachable inside the cluster
+    const resp = await k8sCoreApi.connectGetNamespacedServiceProxyWithPath('info:80', 'canvas', 'service')
+    const services = typeof resp.body === 'string' ? JSON.parse(resp.body) : resp.body
+    const has = (service, name, value) => service.serviceCharacteristic.some(item => item.name === name && item.value === value)
+    return services.filter(service => has(service, 'componentName', inComponentName) && has(service, 'dependencyName', inDependencyName))
+  },
+
+  /**
    * Function that deletes a Component resource, with Kubernetes' default (background) cascading
    * @param    {String} inComponentName   Name of the component instance
    * @param    {String} inNamespace       Namespace where the component instance is running
