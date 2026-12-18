@@ -3,8 +3,8 @@
 # a component, or a Service Provider's Operations team who may be supporting a component.
 
 @UC007         # tagged as use case 7
-@UC007-F003    # tagged as use feature 3 within use case 7
-Feature: UC007-F003 Dependent APIs: Connect a Dependent API when another component starts to provide the API
+@UC007-F005    # tagged as use feature 5 within use case 7
+Feature: UC007-F005 Dependent APIs: Connect a Dependent API when another component starts to provide the API
 
     Scenario: Install the component that provides the API after the component that depends on it
         # Only a product inventory component provides the API of the downstreamproductinventory DependentAPI

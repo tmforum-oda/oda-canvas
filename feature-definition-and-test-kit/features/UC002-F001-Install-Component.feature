@@ -21,6 +21,8 @@ Feature: UC002-F001 Install Component
     Scenario Outline: Create DependentAPI resources for each segment
         Given an example package '<PackageName>' with '<DependentApiCount>' DependentAPI in its '<SegmentName>' segment
         When I install the '<PackageName>' package as release '<ReleaseName>'
+        # No component here provides all the dependent APIs. UC007-F006 checks that a component is
+        # Complete when they are provided, in each segment.
         And the '<ComponentName>' component has a deployment status of 'Complete' or 'In-Progress-DepApi'
         Then wait for '5' seconds
         Then I should see the '<DependentAPIName>' DependentAPI resource on the '<ComponentName>' component

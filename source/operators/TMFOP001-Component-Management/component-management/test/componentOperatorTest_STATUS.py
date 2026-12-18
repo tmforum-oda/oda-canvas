@@ -203,6 +203,25 @@ def test_management_dependent_api_counts():
     assert co.calculateDeploymentStatus(component, children) == "Complete"
 
 
+@pytest.mark.parametrize(
+    "segment", ["coreFunction", "managementFunction", "securityFunction"]
+)
+def test_dependent_api_of_every_segment_counts_in_both_directions(segment):
+    component = {
+        "metadata": {"name": COMPONENT_NAME, "uid": COMPONENT_UID},
+        "spec": {segment: {"dependentAPIs": [{"name": "downstream"}]}},
+    }
+    for ready, expected in [
+        (False, "In-Progress-DepApi"),
+        (True, "Complete"),
+        (False, "In-Progress-DepApi"),
+    ]:
+        children = {
+            "DependentAPI": [child(f"{COMPONENT_NAME}-downstream", ready=ready)]
+        }
+        assert co.calculateDeploymentStatus(component, children) == expected
+
+
 def test_all_children_ready_is_complete():
     assert (
         co.calculateDeploymentStatus(make_component(), all_ready_children())
@@ -574,6 +593,95 @@ def test_dependent_api_of_earlier_component_is_not_kept():
             )
         )
     assert api.created == [CORE_API]
+
+
+def dependent_api_patches(existing, api, old_api=None):
+    """Run processDependentAPIs for one declared dependent API that exists, and return the patches."""
+    patches = []
+
+    class RecordingApi(FakeApi):
+        def patch_namespaced_custom_object(self, **kwargs):
+            patches.append(kwargs["body"]["spec"])
+
+    def adopt(resource):
+        resource["metadata"].update(owned_child("new")["metadata"])
+
+    spec = {"managementFunction": {"dependentAPIs": [api]}}
+    fake = RecordingApi([existing])
+    with mock.patch.object(
+        co.kubernetes.client, "CustomObjectsApi", return_value=fake
+    ), mock.patch.object(co.kopf, "adopt", adopt):
+        asyncio.run(
+            co.processDependentAPIs(
+                LogWrapper(),
+                spec,
+                spec,
+                "components",
+                COMPONENT_NAME,
+                "managementFunction",
+            )
+        )
+    assert fake.created == []
+    return patches
+
+
+def declared(url, **fields):
+    return {
+        "name": "downstream",
+        "apiType": "openapi",
+        "specification": [{"url": url}],
+        **fields,
+    }
+
+
+V400 = "https://example.com/TMF620-ProductCatalog-v4.0.0.swagger.json"
+V401 = "https://example.com/TMF620-ProductCatalog-v4.0.1.swagger.json"
+
+
+def existing_dependent_api(**fields):
+    existing = owned_child("new")
+    existing["spec"] = {
+        "name": "downstream",
+        "apiType": "openapi",
+        "segment": "managementFunction",
+        "specification": {"url": V400, "version": "v4"},
+        **fields,
+    }
+    return existing
+
+
+def test_dependent_api_is_patched_when_its_specification_changes():
+    (patch,) = dependent_api_patches(existing_dependent_api(), declared(V401))
+    assert patch["specification"] == {"url": V401, "version": "v4"}
+
+
+def test_dependent_api_is_patched_when_another_field_changes():
+    existing = existing_dependent_api(resources=[{"name": "category"}])
+    resources = [{"name": "catalog"}]
+    (patch,) = dependent_api_patches(existing, declared(V400, resources=resources))
+    assert patch["resources"] == resources
+
+
+def test_fields_removed_from_the_component_are_removed_from_the_dependent_api():
+    existing = existing_dependent_api(
+        id="TMF620", specification={"url": V400, "version": "v4", "old": "x"}
+    )
+    (patch,) = dependent_api_patches(existing, declared(V400))
+    assert patch["id"] is None
+    assert patch["specification"] == {"url": V400, "version": "v4", "old": None}
+
+
+def test_unchanged_dependent_api_is_not_patched():
+    assert dependent_api_patches(existing_dependent_api(), declared(V400)) == []
+
+
+def test_dependent_api_packaged_separately_is_not_patched():
+    adopted = existing_dependent_api()
+    adopted["metadata"]["annotations"] = {co.ADOPTED_BY_ANNOTATION: "true"}
+    assert dependent_api_patches(adopted, declared(V401)) == []
+    not_adopted_yet = existing_dependent_api()
+    del not_adopted_yet["metadata"]["ownerReferences"]
+    assert dependent_api_patches(not_adopted_yet, declared(V401)) == []
 
 
 def test_old_child_that_lingers_hands_back_to_kopf_to_retry():

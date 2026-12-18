@@ -276,12 +276,17 @@ def get_sman_name(body):
     return safe_get(None, body, "metadata", "name")
 
 
+def specificationChanged(diff):
+    """Return True if a kopf diff changes the specification that a DependentAPI depends on."""
+    return any(field[:2] == ("spec", "specification") for _, field, _, _ in diff)
+
+
 # triggered when an oda.tmforum.org dependentapi resource is created or updated
 @kopf.on.resume(DEPAPI_GROUP, DEPAPI_VERSION, DEPAPI_PLURAL, retries=5)
 @kopf.on.create(DEPAPI_GROUP, DEPAPI_VERSION, DEPAPI_PLURAL, retries=5)
 @kopf.on.update(DEPAPI_GROUP, DEPAPI_VERSION, DEPAPI_PLURAL, retries=5)
 async def dependentApiCreate(
-    meta, spec, status, body, namespace, labels, name, **kwargs
+    meta, spec, status, body, namespace, labels, name, diff=(), **kwargs
 ):
     logw = LogWrapper(
         handler_name="dependentApiCreate", function_name="dependentApiCreate"
@@ -293,14 +298,21 @@ async def dependentApiCreate(
 
     logw.debugInfo(f"Create/Update  called with for name {name}.{namespace}", body)
 
-    # Dummy implementation set dummy url and ready status
-    if not implementationReady(body):  # avoid recursion
+    connected = implementationReady(body)
+    if connected and not specificationChanged(diff):  # avoid recursion
+        return
+    url = None
+    try:
         url = get_depapi_url(logw, name, namespace, quick_get_comp_name(body))
-        if url is None:
-            # exposedApiEvent triggers this handler again when a matching ExposedAPI becomes ready
-            logw.info("Waiting for another component to provide the API")
-            return
-        setDependentAPIStatus(logw, namespace, name, url)
+    finally:
+        # the provider of the old specification is not a provider of the new one
+        if connected and url is None:
+            clearDependentAPIStatus(logw, namespace, name, status)
+    if url is None:
+        # exposedApiEvent triggers this handler again when a matching ExposedAPI becomes ready
+        logw.info("Waiting for another component to provide the API")
+        return
+    setDependentAPIStatus(logw, namespace, name, url)
 
 
 @logwrapper
@@ -457,6 +469,23 @@ def updateServiceInventory(
         )
         logw.debugInfo(f'ServiceInventory updated {svc["id"]}', svc)
     return svc["id"]
+
+
+@logwrapper
+def clearDependentAPIStatus(logw: LogWrapper, namespace, name, status):
+    """Disconnect a DependentAPI: not ready, no url and no service inventory entry."""
+    logw.info(f"disconnecting dependent api {name}.{namespace}")
+    svc_id = safe_get(None, status, "depapiStatus", "svcInvID")
+    if svc_id:
+        removeServiceInventory(logw, svc_id)
+    kubernetes.client.CustomObjectsApi().patch_namespaced_custom_object(
+        DEPAPI_GROUP,
+        DEPAPI_VERSION,
+        namespace,
+        DEPAPI_PLURAL,
+        name,
+        {"status": {"depapiStatus": None, "implementation": {"ready": False}}},
+    )
 
 
 @logwrapper

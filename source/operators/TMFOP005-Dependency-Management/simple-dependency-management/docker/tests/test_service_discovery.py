@@ -216,6 +216,73 @@ def test_dependent_api_handler(monkeypatch, apis, connected):
     assert urls == connected
 
 
+SPEC_CHANGE = (("change", ("spec", "specification", "url"), "old", SPEC),)
+REQUIRED_CHANGE = (("change", ("spec", "required"), True, False),)
+
+
+@pytest.mark.parametrize(
+    "diff,found,expected",
+    [
+        (SPEC_CHANGE, "new-url", [("connect", "new-url")]),
+        (SPEC_CHANGE, None, [("disconnect", "svc-1")]),
+        (SPEC_CHANGE, kopf.TemporaryError("not ready"), [("disconnect", "svc-1")]),
+        (REQUIRED_CHANGE, "new-url", []),
+        ((), "new-url", []),
+    ],
+)
+def test_connected_dependent_api_is_updated(monkeypatch, diff, found, expected):
+    """Only a new specification makes a connected DependentAPI look for a provider again."""
+    calls = []
+
+    def get_url(*args):
+        if isinstance(found, Exception):
+            raise found
+        return found
+
+    class FakeApi:
+        def patch_namespaced_custom_object(self, *args):
+            assert args[-1]["status"] == {
+                "depapiStatus": None,
+                "implementation": {"ready": False},
+            }
+
+    monkeypatch.setattr(operator.kubernetes.client, "CustomObjectsApi", FakeApi)
+    monkeypatch.setattr(operator, "get_depapi_url", get_url)
+    monkeypatch.setattr(
+        operator,
+        "setDependentAPIStatus",
+        lambda logw, namespace, name, url: calls.append(("connect", url)),
+    )
+    monkeypatch.setattr(
+        operator,
+        "removeServiceInventory",
+        lambda logw, svc_id: calls.append(("disconnect", svc_id)),
+    )
+    body = dependent_api("connected", ready=True)
+    body["status"]["depapiStatus"] = {"url": "old-url", "svcInvID": "svc-1"}
+
+    def update():
+        asyncio.run(
+            operator.dependentApiCreate(
+                meta={},
+                spec={},
+                status=body["status"],
+                body=kopf.Body(body),
+                namespace="components",
+                labels={},
+                name="connected",
+                diff=diff,
+            )
+        )
+
+    if isinstance(found, Exception):
+        with pytest.raises(kopf.TemporaryError):
+            update()
+    else:
+        update()
+    assert calls == expected
+
+
 def annotated_by_event(monkeypatch, exp_api, depapis, event_type="MODIFIED", fail=()):
     """Run the ExposedAPI event handler, and return the names of the DependentAPIs it annotated."""
     annotated = []
