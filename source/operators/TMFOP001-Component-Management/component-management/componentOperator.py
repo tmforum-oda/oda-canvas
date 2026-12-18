@@ -109,6 +109,12 @@ SUMMARY_STATUS_KEY = "summary/status"
 OPERATOR_FINALIZER = "oda.tmforum.org/component-operator"
 
 
+# Run all the handlers of a change in one go, on the same version of the Component. By default kopf runs
+# one handler at a time, each on the latest version, and then records the latest version as handled. A
+# change that arrived in between never reached the handlers that had already run.
+kopf.set_default_lifecycle(kopf.lifecycles.all_at_once)
+
+
 @kopf.on.startup()
 def configure(settings: kopf.OperatorSettings, **_):
     # try to recover from broken watchers https://github.com/nolar/kopf/issues/1036

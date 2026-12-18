@@ -907,6 +907,11 @@ def run_identity_handler(component, api):
         )
 
 
+def test_handlers_of_one_change_run_on_the_same_version_of_the_component():
+    """Otherwise a change that arrives between two handlers is recorded as handled, but never applied."""
+    assert co.kopf.get_default_lifecycle() is co.kopf.lifecycles.all_at_once
+
+
 def test_identity_handler_also_runs_for_a_component_that_starts_at_its_stage():
     """A Component without ExposedAPIs is at In-Progress-IDConfOp before kopf has finished with its
     creation. kopf sees no change of the status then, so an update handler alone would miss it.
