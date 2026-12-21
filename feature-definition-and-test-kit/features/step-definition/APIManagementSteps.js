@@ -314,3 +314,35 @@ Then('the {string} DependentAPI resource on the {string} component should be con
   assert.ok(!providers.includes(componentName), `The '${DependentAPIName}' DependentAPI should not be connected to its own component '${componentName}'`)
   console.log(`✅ The '${DependentAPIName}' DependentAPI is connected to the '${providers.join(', ')}' component`)
 });
+
+/**
+ * Stop or start the implementation of an ExposedAPI: scale the Deployment behind its service to 0 or 1 replicas.
+ *
+ * @param {string} ExposedAPIName - The name of the ExposedAPI.
+ * @param {string} componentName - The name of the component that the ExposedAPI belongs to.
+ * @param {string} action - 'stopped' or 'started'.
+ */
+When(/^the implementation of the '([^']*)' ExposedAPI on the '([^']*)' component is (stopped|started)$/, async function (ExposedAPIName, componentName, action) {
+  const namespace = global.namespace || NAMESPACE
+  const exposedAPI = await resourceInventoryUtils.getExposedAPIResource(ExposedAPIName, componentName, namespace)
+  assert.ok(exposedAPI, `The '${ExposedAPIName}' ExposedAPI on the '${componentName}' component should exist`)
+  await resourceInventoryUtils.scaleServiceDeployment(exposedAPI.spec.implementation, namespace, action === 'started' ? 1 : 0)
+});
+
+/**
+ * Wait until the API operator has set an ExposedAPI to ready or to not ready.
+ *
+ * @param {string} ExposedAPIName - The name of the ExposedAPI.
+ * @param {string} componentName - The name of the component that the ExposedAPI belongs to.
+ * @param {string} status - 'ready' or 'not ready'.
+ */
+Then(/^the '([^']*)' ExposedAPI resource on the '([^']*)' component should be '(ready|not ready)'$/, {timeout : API_READY_TIMEOUT + TIMEOUT_BUFFER}, async function (ExposedAPIName, componentName, status) {
+  const startTime = performance.now()
+  let ready
+  do {
+    if (ready !== undefined) await new Promise(resolve => setTimeout(resolve, 500))
+    const exposedAPI = await resourceInventoryUtils.getExposedAPIResource(ExposedAPIName, componentName, global.namespace || NAMESPACE)
+    ready = exposedAPI?.status?.implementation?.ready ?? null
+  } while (ready !== (status === 'ready') && performance.now() - startTime < API_READY_TIMEOUT)
+  assert.strictEqual(ready, status === 'ready', `The '${ExposedAPIName}' ExposedAPI on the '${componentName}' component should be ${status}`)
+});

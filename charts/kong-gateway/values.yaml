@@ -91,7 +91,7 @@ kongoperatorreplicaCount: 1
 kongistiooperatordeploymentnamespace: canvas
 kongoperatorimage:
   kongopImage: tmforumodacanvas/api-operator-kong
-  kongopVersion: 2.0.0
+  kongopVersion: 2.1.0
   kongopPrereleaseSuffix: 
   pullPolicy: IfNotPresent
   

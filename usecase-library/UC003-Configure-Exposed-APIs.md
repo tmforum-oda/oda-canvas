@@ -6,6 +6,8 @@ This use-case describes how each Exposed APIs is configured in the API Gateway a
 * The ODA Components are **not** given raised privileges to expose their APIs directly; Instead, the API Management operator in the Canvas reads the Exposed API definition and configure the Service Mesh and/or API Gateway on behalf of the component. This model allows the component vendor to express their requirement for exposing APIs in the component definition, and allows the SRE (Site Reliability Team) to determine how the APIs are exposed. 
 * This Canvas reference implementation will provide a number of `API Management Operators`; We anticipate a large number of different organisations will implementent their own API Management Operator to configure their chosen API Gateway and/or Service Mesh. This could be hyperscale cloud providers building operators for their API Management services, API Gateway vendors developing operators for their own API Gateway, or open-source communities building operators for their open srouce API Gateways. The Exposed API resource provides a standard vendor-neutral way to express their API requirements.
 
+* An Exposed API is ready while at least one pod of its implementation is ready. When there is none left, for example during an outage, the API operator sets it back to not ready. The component then goes back to `In-Progress-CompCon` until the API is ready again.
+
 ## Create Exposed API
 
 ![exposed-API-create](./pumlFiles/exposed-API-create.svg)

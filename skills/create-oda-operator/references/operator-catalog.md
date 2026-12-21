@@ -92,9 +92,11 @@ All Python/KOPF operators live under `source/operators/`. The Go-based operators
 **kopf decorators used:**
 - `@kopf.on.startup()`
 - `@kopf.on.create/update` — ExposedAPI and EndpointSlice lifecycle
+- `@kopf.on.resume` — checks every ExposedAPI again when the operator starts
+- `@kopf.on.event` — removed EndpointSlices, without adding a finalizer to them
 
 **Key patterns:**
-- **Watches `EndpointSlice` resources** (`discovery.k8s.io/v1`) alongside custom CRDs — used to discover service implementation details (pod IPs, ports)
+- **Watches `EndpointSlice` resources** (`discovery.k8s.io/v1`) alongside custom CRDs — used to set `status.implementation.ready` of the ExposedAPI to `true` while a pod of its service is ready, and back to `false` when there is none
 - Creates Istio **`VirtualService`** resources for service mesh routing
 - Discovers public hostname/IP from the `istio-ingressgateway` Service
 - Supports multiple observability implementations: ServiceMonitor, PrometheusAnnotation, DataDogAnnotation via environment variable switch

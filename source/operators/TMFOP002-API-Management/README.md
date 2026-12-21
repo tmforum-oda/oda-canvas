@@ -20,6 +20,8 @@ At present, there are API Operators for the following API Gateways/Service Meshe
 * [Whale Cloud API Management](whalecloud-apim/README.md): Operator for the Whale Cloud API Gateway (https://online.iwhalecloud.com/).
 
 
+Run the unit tests of the Istio, Kong and APISIX operators, which need no cluster, with `pytest test` in this folder.
+
 Not every API operator applies every policy in the `ExposedAPI`, and the default Istio operator applies none of them. See [API exposure and gateway policies](API-exposure-and-gateway-policies.md) for how components declare policies and what each operator does with them.
 
 ## ExposedAPI Data Model

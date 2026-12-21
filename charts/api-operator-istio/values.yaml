@@ -1,7 +1,7 @@
 deployment:
   operatorName: api-operator-istio
   apiopImage: tmforumodacanvas/api-operator-istio
-  apiopVersion: 2.0.0
+  apiopVersion: 2.1.0
   apiopPrereleaseSuffix:
   apiopImagePullPolicy: IfNotPresent
   istioGateway: true
