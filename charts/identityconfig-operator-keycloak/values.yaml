@@ -2,7 +2,7 @@ deployment:
   operatorName: identityconfig-operator-keycloak
   idkopImage: tmforumodacanvas/identityconfig-operator-keycloak
   idkopVersion: 2.0.1
-  idkopPrereleaseSuffix: 
+  idkopPrereleaseSuffix: issue725pr4
   imagePullPolicy: IfNotPresent
   istioGateway: true
   idlistkeyImage: tmforumodacanvas/identity-listener-keycloak
