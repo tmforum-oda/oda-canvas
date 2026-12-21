@@ -5,6 +5,9 @@ const { exec } = require('child_process');
 
 const testDataFolder = './testData/'
 HELM_COMMAND_DELAY = 2000
+// How long 'helm uninstall' waits for the release's resources to be deleted. Steps that uninstall a
+// release need a longer timeout than this.
+const UNINSTALL_WAIT_SECONDS = 240
 
 function pause(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -146,7 +149,9 @@ const packageManagerUtils = {
   },
 
   /**
-   * Uninstall a specified package using the helm uninstall command.
+   * Uninstall a specified package using the helm uninstall command. It waits until the release's
+   * resources have been deleted, so that the next install doesn't meet resources of the same name
+   * that are still being deleted.
    *  
    * @param {string} releaseName - The name of the release to uninstall.
    * @param {string} namespace - The namespace of the release to uninstall.
@@ -164,7 +169,7 @@ const packageManagerUtils = {
       })
 
       if (found) {
-        await executeHelmCommand('helm uninstall ' + releaseName + ' -n ' + namespace);
+        await executeHelmCommand('helm uninstall ' + releaseName + ' -n ' + namespace + ' --wait --timeout ' + UNINSTALL_WAIT_SECONDS + 's');
       }
 
     },

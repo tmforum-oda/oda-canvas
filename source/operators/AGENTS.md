@@ -36,7 +36,7 @@ TMFOPnnn-<Name>/<implementation>/
   <operator>-dockerfile      # Dockerfile (NOT named "Dockerfile")
   README.md
   sequenceDiagrams/          # PlantUML diagrams
-  test/                      # Tests and testdata_* fixtures
+  test/                      # Tests, with any fixtures in testdata/
 ```
 
 Newer operators put their code in `docker/src/` with a `docker/Dockerfile` (for example TMFOP005 and
@@ -92,7 +92,7 @@ Only one API operator is enabled in a Canvas at a time.
 - Name Dockerfiles descriptively: `<operator-name>-dockerfile` (or `docker/Dockerfile` in the newer layout)
 - Work on a `feature/*` (or `odaa-*`) branch: only those branch names build the prerelease image the tests pull (see CI in the root `AGENTS.md`)
 - Add PlantUML sequence diagrams in a `sequenceDiagrams/` subdirectory
-- Write tests that load fixture data from `test/testdata_*` folders
+- Write tests, and put any fixture data in a `testdata/` folder beside them
 
 ## Don't
 
@@ -111,9 +111,9 @@ pip install -r requirements.txt
 cd TMFOP001-Component-Management/component-management
 kopf run --namespace=components componentOperator.py
 
-# Run the component operator tests (from source/operators/; they talk to the cluster in your kubeconfig)
+# Run the component operator tests (from source/operators/; they need no cluster)
 cd TMFOP001-Component-Management/component-management/test
-pytest componentOperatorTest_DEPAPI.py
+pytest componentOperatorTest_SUMMARY.py
 ```
 
 ## Dependencies
