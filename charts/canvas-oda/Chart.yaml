@@ -16,7 +16,8 @@ type: application
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
 
-version: 1.2.7-lt1
+version: 1.2.7-lt2
+# version: 1.2.7-lt2 - issue 725 - component-operator 2.1.0 and identityconfig-operator-keycloak 2.0.1 - sub-resources can be packaged separately in the component chart, and a deleted Component stays until its sub-resources are deleted
 # version: 1.2.7-lt1 - issue 725 - Component status holds only the deployment status, calculated from the child resources; operators no longer copy child status into the Component. The changed operators are version 2.0.0
 # version: 1.2.7-rc1 - issue 663 - component-operator 1.4.5 - optional dependent APIs (required: false) no longer block the Complete deployment status
 # version: 1.2.6     - December 2026 release: Component Registry, Keycloak-authorized dependency management, PDB Management Operator 1.1.0 and operator fixes
@@ -106,10 +107,10 @@ dependencies:
     repository: 'https://charts.bitnami.com/bitnami'
     condition: keycloak.enabled
   - name: component-operator
-    version: "2.0.0"
+    version: "2.1.0"
     repository: 'file://../component-operator'
   - name: identityconfig-operator-keycloak
-    version: "2.0.0"
+    version: "2.0.1"
     repository: 'file://../identityconfig-operator-keycloak'  
   - name: api-operator-istio
     version: "2.0.0"

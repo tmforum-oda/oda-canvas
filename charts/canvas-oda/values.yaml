@@ -173,7 +173,7 @@ component-operator:
   deployment:
     operatrorName: component-operator
     compopImage: tmforumodacanvas/component-operator
-    compopVersion: 2.0.0
+    compopVersion: 2.1.0
     compopPrereleaseSuffix: 
     imagePullPolicy: IfNotPresent
     istioGateway: true
@@ -186,7 +186,7 @@ identityconfig-operator-keycloak:
   deployment:
     operatrorName: identityconfig-operator-keycloak
     idkopImage: tmforumodacanvas/identityconfig-operator-keycloak
-    idkopVersion: 2.0.0
+    idkopVersion: 2.0.1
     idkopPrereleaseSuffix: 
     imagePullPolicy: IfNotPresent
     istioGateway: true
