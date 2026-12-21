@@ -284,15 +284,23 @@ Docs: https://docs.kopf.dev/en/stable/errors/
 
 ## Status Updates & Results Delivery
 
-A handler's return value is automatically written to `status.<handler_id>`. Use a dict to
-store structured results:
+A handler's return value is automatically written to `status.<handler_id>` of the resource it
+handles. Use a dict to store structured results on your own resource:
 
 ```python
-@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-async def coreAPIs(name, **kwargs):
-    result = await processAPIs(...)
-    return {"apiCount": len(result), "status": "Active"}  # → status.coreAPIs = {...}
+@kopf.on.create(GROUP, VERSION, "identityconfigs", retries=5)
+async def identityConfig(name, **kwargs):
+    ...
+    return {"identityProvider": "Keycloak", "listenerRegistered": True}  # → status.identityConfig = {...}
 ```
+
+**Report status on your own resource, never on the parent Component.** The Component status holds
+only `status.summary/status.deployment_status`. The Component Operator works it out from the status
+of each child resource: `status.implementation.ready` for ExposedAPI, DependentAPI and
+SecretsManagement, and `status.identityConfig.identityProvider` for IdentityConfig. An operator for a
+child resource sets that field on the child; it doesn't read or patch the Component. Handlers on
+the Component that only create child resources return `None`, so kopf stores nothing in the
+Component status.
 
 Docs: https://docs.kopf.dev/en/stable/results/
 
@@ -381,20 +389,44 @@ Log format: `[componentName|resourceName|handlerName|functionName] subject: mess
 
 Simple operators (e.g. `credentials-management`) may use standard `logging` without `LogWrapper`.
 
-## Segment Configuration (Data-Driven)
+## Segment Handlers (Shared Implementation)
 
-For operators processing multiple named segments of a Component spec, use a registry to avoid
-duplicating handler logic. The component-management operator uses this pattern for six segments:
+For operators processing multiple named segments of a Component spec, keep one implementation and
+make each handler a one-line call to it. The component-management operator does this for the
+ExposedAPIs and DependentAPIs of its three segments:
 
 ```python
-SEGMENT_CONFIG = {
-    "coreAPIs":       {"spec_path": "coreFunction",       "status_key": "coreAPIs"},
-    "managementAPIs": {"spec_path": "managementFunction", "status_key": "managementAPIs"},
-    "securityAPIs":   {"spec_path": "securityFunction",   "status_key": "securityAPIs"},
-}
-
-# One implementation driven by SEGMENT_CONFIG[kwargs["handler"].id]
+@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+async def coreAPIs(spec, body, namespace, name, old=None, **kwargs):
+    return await reconcileExposedAPIs("coreAPIs", "coreFunction", spec, old, body, namespace, name)
 ```
+
+Work out which child resources to delete from the `old` and new spec that kopf passes to update
+handlers, not from a list kept in the status.
+
+## Status Aggregation (Table-Driven)
+
+To summarise the status of child resources in a parent, describe each child type in a table (where
+its readiness lives, which stage it holds the parent at) and read the children when one changes.
+`kopf.on.event` stores nothing on the child, so it can't clash with the child's own operator:
+
+```python
+CHILD_TYPES = (
+    ChildType("ExposedAPI", "exposedapis", "v1", "In-Progress-CompCon", implementationReady, expectedExposedAPIs),
+    ChildType("IdentityConfig", "identityconfigs", "v1", "In-Progress-IDConfOp", identityProviderSet, expectedIdentityConfigs),
+    ...
+)
+
+@kopf.on.event(GROUP, VERSION, "exposedapis")
+@kopf.on.event(GROUP, VERSION, "identityconfigs")
+async def childChanged(body, namespace, name, **kwargs):
+    await updateDeploymentStatus(logw, namespace, componentNameOfChild(body))
+```
+
+See `calculateDeploymentStatus` in the component-management operator and its unit tests in
+`test/componentOperatorTest_STATUS.py`.
 
 ## Peering Configuration
 

@@ -14,15 +14,15 @@ All Python/KOPF operators live under `source/operators/`. The Go-based operators
 
 **kopf decorators used:**
 - `@kopf.on.startup()`
-- `@kopf.on.resume/create/update` × 6 handlers (coreAPIs, managementAPIs, securityAPIs, coreDependentAPIs, managementDependentAPIs, securityDependentAPIs)
-- `@kopf.on.update` — watches child resources to propagate status up to parent component
+- `@kopf.on.resume/create/update` × 6 handlers (coreAPIs, managementAPIs, securityAPIs, coreDependentAPIs, managementDependentAPIs, securityDependentAPIs), plus securitySecretsManagement, publishedEvents, subscribedEvents and deploymentStatus
+- `@kopf.on.event` — watches ExposedAPI, IdentityConfig, SecretsManagement and DependentAPI resources and recalculates the parent Component's deployment status (`childChanged`)
 - `@kopf.on.resume/create` — adopts existing K8s child resources (Services, Deployments, PVCs, Jobs, StatefulSets, CronJobs, ConfigMaps, Secrets, ServiceAccounts, Roles, RoleBindings)
-- `@kopf.on.field` — responds to component status field changes
+- `@kopf.on.update(field="status.summary/status.deployment_status", value="In-Progress-IDConfOp")` — creates the IdentityConfig once the APIs are ready
 
 **Key patterns:**
-- **Data-driven `SEGMENT_CONFIG` dict** — maps handler name to spec path and status key, allowing one function body to service all six segment handlers
-- **`kopf.adopt()`** — sets ownerReferences so child resources are deleted with the component
-- **Child → parent status propagation** — `@kopf.on.update` on child CRDs reads child status and patches the parent component's status
+- **Shared segment implementation** — the six segment handlers are one-line calls to `reconcileExposedAPIs` / `reconcileDependentAPIs`; children removed from the spec are found from kopf's `old` spec
+- **`kopf.adopt()`** — sets ownerReferences so child resources are deleted with the component; children are also labelled `oda.tmforum.org/componentName`
+- **Table-driven status aggregation** — `CHILD_TYPES` says where each child type reports readiness and which deployment stage it holds; `calculateDeploymentStatus` reads the children and only `status.summary/status.deployment_status` is written to the Component (issue #725)
 - **Creates `ExposedAPI` and `DependentAPI` custom resources** as children of `Component`
 - **`safe_get(default, dict, *paths)` helper** — safely navigates nested dicts without KeyError
 - **`quick_get_comp_name(body)` helper** — extracts component name from `oda.tmforum.org/componentName` label
@@ -70,7 +70,6 @@ All Python/KOPF operators live under `source/operators/`. The Go-based operators
 - `@kopf.on.startup()`
 - `@kopf.on.resume/create/update` — ExposedAPI lifecycle
 - `@kopf.on.delete` — cleanup
-- `@kopf.on.field` — watches `status.apiStatus` and `status.implementation`
 
 **Key patterns:**
 - Creates **`ApisixRoute`** and **`ApisixPluginConfig`** resources
@@ -93,7 +92,6 @@ All Python/KOPF operators live under `source/operators/`. The Go-based operators
 **kopf decorators used:**
 - `@kopf.on.startup()`
 - `@kopf.on.create/update` — ExposedAPI and EndpointSlice lifecycle
-- `@kopf.on.field` — watches `status.apiStatus` and `status.implementation`
 
 **Key patterns:**
 - **Watches `EndpointSlice` resources** (`discovery.k8s.io/v1`) alongside custom CRDs — used to discover service implementation details (pod IPs, ports)
