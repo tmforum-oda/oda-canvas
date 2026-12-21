@@ -316,6 +316,42 @@ Then('the {string} DependentAPI resource on the {string} component should be con
 });
 
 /**
+ * Wait until a DependentAPI is disconnected: not ready, and without a url.
+ *
+ * @param {string} DependentAPIName - The name of the DependentAPI.
+ * @param {string} componentName - The name of the component that the DependentAPI belongs to.
+ */
+Then('the {string} DependentAPI resource on the {string} component should be disconnected', {timeout : API_READY_TIMEOUT + TIMEOUT_BUFFER}, async function (DependentAPIName, componentName) {
+  const startTime = performance.now()
+  let status
+  do {
+    if (status) await new Promise(resolve => setTimeout(resolve, 500))
+    const dependentAPI = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, global.namespace || NAMESPACE)
+    assert.ok(dependentAPI, `The '${DependentAPIName}' DependentAPI on the '${componentName}' component should exist`)
+    status = dependentAPI.status || {}
+  } while ((status.implementation?.ready !== false || status.depapiStatus?.url) && performance.now() - startTime < API_READY_TIMEOUT)
+  assert.strictEqual(status.implementation?.ready, false, `The '${DependentAPIName}' DependentAPI should not be ready`)
+  assert.ok(!status.depapiStatus?.url, `The '${DependentAPIName}' DependentAPI should have no url, but it is '${status.depapiStatus?.url}'`)
+});
+
+/**
+ * Assert that the Canvas service inventory has an entry for a DependentAPI, with its url, or that it has none.
+ *
+ * @param {string} have - 'have' or 'not have'.
+ * @param {string} DependentAPIName - The name of the DependentAPI.
+ * @param {string} componentName - The name of the component that the DependentAPI belongs to.
+ */
+Then(/^the service inventory should (have|not have) an entry for the '([^']*)' DependentAPI on the '([^']*)' component$/, async function (have, DependentAPIName, componentName) {
+  const entries = await resourceInventoryUtils.getServiceInventoryEntries(componentName, DependentAPIName)
+  assert.equal(entries.length, have === 'have' ? 1 : 0, `The service inventory should ${have} an entry for the '${DependentAPIName}' DependentAPI, but it has ${entries.length}`)
+  if (have === 'have') {
+    const dependentAPI = await resourceInventoryUtils.getDependentAPIResource(DependentAPIName, componentName, global.namespace || NAMESPACE)
+    const url = entries[0].serviceCharacteristic.find(item => item.name === 'url')?.value
+    assert.equal(url, dependentAPI.status.depapiStatus.url, 'The service inventory should have the url of the DependentAPI')
+  }
+});
+
+/**
  * Stop or start the implementation of an ExposedAPI: scale the Deployment behind its service to 0 or 1 replicas.
  *
  * @param {string} ExposedAPIName - The name of the ExposedAPI.

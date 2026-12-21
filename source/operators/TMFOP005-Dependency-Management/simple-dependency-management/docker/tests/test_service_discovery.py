@@ -1,6 +1,7 @@
 """
 A DependentAPI connects to a ready ExposedAPI on another component, and never to one on its own
-component. If there is none, it waits for the event of an ExposedAPI that becomes ready. No cluster needed.
+component. If there is none, it waits for the event of an ExposedAPI that becomes ready. It disconnects
+when the ExposedAPI that it is connected to is removed or isn't ready any more. No cluster needed.
 """
 
 import asyncio
@@ -19,6 +20,8 @@ except ModuleNotFoundError:
     )
     import dependentApiSimpleOperator as operator
 
+import component_reg_client  # noqa: E402
+
 SPEC = "https://example.com/TMF620.json"
 LOCAL = "http://local-compreg"
 UPSTREAM = "http://global-compreg"
@@ -36,12 +39,17 @@ def registered(component_id, status="available"):
     }
 
 
-def use_registries(monkeypatch, apis, upstreams=None):
+def use_registries(monkeypatch, apis, upstreams=None, unreachable=()):
     class FakeClient:
-        def __init__(self, url):
+        def __init__(self, url, strict=False):
             self.url = url
+            self.strict = strict
 
         def find_exposed_apis(self, spec):
+            if self.url in unreachable:
+                if self.strict:
+                    raise ConnectionError(self.url)
+                return []
             return apis.get(self.url, []) if spec == SPEC else []
 
         def get_upstream_sources(self):
@@ -61,22 +69,39 @@ def test_own_api_never_matches(monkeypatch):
     assert discover("pc-catalog") is None
 
 
-def test_own_api_that_is_not_ready_does_not_block_another_component(monkeypatch):
+def test_apis_of_this_canvas_in_a_registry_never_match(monkeypatch):
+    """The registry may still have one that was just removed. Its ExposedAPI resource decides."""
+    use_registries(
+        monkeypatch,
+        {
+            LOCAL: [registered("self:r-catalog")],
+            UPSTREAM: [registered("canvas-a:r-catalog")],
+        },
+        {LOCAL: {UPSTREAM: "canvas-a"}},
+    )
+    assert discover("pc-catalog") is None
+
+
+def test_own_api_that_is_not_ready_does_not_block_another_canvas(monkeypatch):
     use_registries(
         monkeypatch,
         {
             LOCAL: [
                 registered("self:pc-catalog", status="standby"),
-                registered("self:r-catalog"),
+                registered("canvas-b:r-catalog"),
             ]
         },
     )
+    assert discover("pc-catalog") == "url-of-canvas-b:r-catalog"
+
+
+def test_unchanged_ids_in_an_upstream_registry_can_be_another_canvas(monkeypatch):
+    use_registries(
+        monkeypatch,
+        {UPSTREAM: [registered("self:r-catalog")]},
+        {LOCAL: {UPSTREAM: None}},
+    )
     assert discover("pc-catalog") == "url-of-self:r-catalog"
-
-
-def test_component_whose_name_starts_with_the_own_name_matches(monkeypatch):
-    use_registries(monkeypatch, {LOCAL: [registered("self:pc-catalog-b")]})
-    assert discover("pc-catalog") == "url-of-self:pc-catalog-b"
 
 
 def test_own_api_in_an_upstream_registry_never_matches(monkeypatch):
@@ -165,6 +190,7 @@ def dependent_api(name, component="pc-catalog", spec_url=SPEC, ready=None, **met
 OWN_LABELLED = exposed_api("a", labels={operator.componentname_label: "pc-catalog"})
 OWN_BY_OWNER = exposed_api("b", owners=[{"kind": "Component", "name": "pc-catalog"}])
 OTHER = exposed_api("c", labels={operator.componentname_label: "pc-catalog-b"})
+DELETING = exposed_api("f", deletionTimestamp="2026-12-18T09:00:00Z")
 
 
 @pytest.mark.parametrize(
@@ -172,7 +198,7 @@ OTHER = exposed_api("c", labels={operator.componentname_label: "pc-catalog-b"})
     [
         ([OWN_LABELLED, OWN_BY_OWNER], None),
         ([OWN_LABELLED, OTHER], "url-of-c"),
-        ([exposed_api("d", ready=False), exposed_api("e", url=False)], None),
+        ([exposed_api("d", ready=False), exposed_api("e", url=False), DELETING], None),
     ],
 )
 def test_without_component_registry(monkeypatch, apis, expected):
@@ -216,6 +242,21 @@ def test_dependent_api_handler(monkeypatch, apis, connected):
     assert urls == connected
 
 
+def test_unreachable_registry_is_an_error_only_if_strict(monkeypatch):
+    def no_connection(*args, **kwargs):
+        raise ConnectionError("no route")
+
+    monkeypatch.setattr(component_reg_client.auth_requests, "get", no_connection)
+    client = component_reg_client.ComponentRegistryClient(LOCAL)
+    assert client.find_exposed_apis(SPEC) == []
+    assert client.get_upstream_sources() == {}
+    client = component_reg_client.ComponentRegistryClient(LOCAL, strict=True)
+    with pytest.raises(ConnectionError):
+        client.find_exposed_apis(SPEC)
+    with pytest.raises(ConnectionError):
+        client.get_upstream_sources()
+
+
 SPEC_CHANGE = (("change", ("spec", "specification", "url"), "old", SPEC),)
 REQUIRED_CHANGE = (("change", ("spec", "required"), True, False),)
 
@@ -231,8 +272,10 @@ REQUIRED_CHANGE = (("change", ("spec", "required"), True, False),)
     ],
 )
 def test_connected_dependent_api_is_updated(monkeypatch, diff, found, expected):
-    """Only a new specification makes a connected DependentAPI look for a provider again."""
+    """A new specification makes a connected DependentAPI look for a provider again."""
     calls = []
+    # the ExposedAPI that it is connected to is still there
+    monkeypatch.setattr(operator, "provider_is_gone", lambda *args: False)
 
     def get_url(*args):
         if isinstance(found, Exception):
@@ -283,9 +326,130 @@ def test_connected_dependent_api_is_updated(monkeypatch, diff, found, expected):
     assert calls == expected
 
 
-def annotated_by_event(monkeypatch, exp_api, depapis, event_type="MODIFIED", fail=()):
+def connected_to(provider, gone=None, **metadata):
+    """A DependentAPI that is connected to the ExposedAPI with the name provider."""
+    if gone:
+        metadata["annotations"] = {operator.PROVIDER_GONE_ANNOTATION: gone}
+    depapi = dependent_api("connected", ready=True, **metadata)
+    depapi["status"]["depapiStatus"] = {"url": f"url-of-{provider}", "svcInvID": "svc"}
+    return depapi
+
+
+def update_connected(monkeypatch, depapi, exposed_apis):
+    """Run the DependentAPI handler without a specification change, and return what it did."""
+    calls = []
+
+    class FakeApi:
+        def patch_namespaced_custom_object(self, *args):
+            calls.append(("patch", args[-1]))
+
+    monkeypatch.setattr(operator.kubernetes.client, "CustomObjectsApi", FakeApi)
+    monkeypatch.setattr(operator, "get_expapi", lambda: {"items": exposed_apis})
+    monkeypatch.setattr(operator, "get_depapi_spec", lambda *args: depapi["spec"])
+    monkeypatch.setattr(
+        operator,
+        "setDependentAPIStatus",
+        lambda logw, namespace, name, url: calls.append(("connect", url)),
+    )
+    monkeypatch.setattr(
+        operator,
+        "removeServiceInventory",
+        lambda logw, svc_id: calls.append(("remove service", svc_id)),
+    )
+    asyncio.run(
+        operator.dependentApiCreate(
+            meta={},
+            spec={},
+            status=depapi["status"],
+            body=kopf.Body(depapi),
+            namespace="components",
+            labels={},
+            name="connected",
+        )
+    )
+    return calls
+
+
+DISCONNECTED = [
+    ("remove service", "svc"),
+    ("patch", {"status": {"depapiStatus": None, "implementation": {"ready": False}}}),
+]
+
+
+@pytest.mark.parametrize(
+    "exposed_apis,expected",
+    [
+        ([OTHER], []),
+        ([], DISCONNECTED),
+        ([exposed_api("c", ready=False)], DISCONNECTED),
+        ([exposed_api("c", deletionTimestamp="2026-12-18T09:00:00Z")], DISCONNECTED),
+        # another component provides the API too
+        ([exposed_api("c", ready=False), exposed_api("d")], [("connect", "url-of-d")]),
+        # its own component provides it, but that never counts
+        ([OWN_LABELLED], DISCONNECTED),
+    ],
+)
+def test_dependent_api_disconnects_when_its_provider_goes_away(
+    monkeypatch, exposed_apis, expected
+):
+    monkeypatch.setattr(operator, "COMPONENT_REGISTRY_URL", None)
+    assert update_connected(monkeypatch, connected_to("c"), exposed_apis) == expected
+
+
+def test_registry_that_still_has_the_removed_api_does_not_keep_it_connected(
+    monkeypatch,
+):
+    removed = registered("self:r-catalog")
+    removed["resourceCharacteristic"][0]["value"] = "url-of-c"
+    use_registries(monkeypatch, {LOCAL: [removed]})
+    assert update_connected(monkeypatch, connected_to("c"), []) == DISCONNECTED
+
+
+def test_provider_in_another_canvas_stays_connected(monkeypatch):
+    use_registries(
+        monkeypatch,
+        {UPSTREAM: [registered("canvas-b:r-catalog")]},
+        {LOCAL: {UPSTREAM: "canvas-a"}},
+    )
+    depapi = connected_to("canvas-b:r-catalog")
+    assert update_connected(monkeypatch, depapi, [OTHER]) == []
+
+
+def test_stays_connected_while_a_registry_cannot_be_reached(monkeypatch):
+    """The provider may be in another Canvas. This happens when a whole cluster restarts."""
+    use_registries(monkeypatch, {}, unreachable=[LOCAL])
+    with pytest.raises(kopf.TemporaryError, match="url-of-c"):
+        update_connected(monkeypatch, connected_to("c"), [])
+
+
+def test_event_about_the_provider_needs_no_registry(monkeypatch):
+    use_registries(monkeypatch, {}, unreachable=[LOCAL])
+    depapi = connected_to("c", gone="url-of-c components/c@7")
+    assert update_connected(monkeypatch, depapi, []) == DISCONNECTED
+
+
+def test_provider_that_came_back_stays_connected(monkeypatch):
+    """The annotation about an earlier provider with the same url doesn't count."""
+    use_registries(monkeypatch, {})
+    depapi = connected_to("c", gone="url-of-c components/c@7")
+    assert update_connected(monkeypatch, depapi, [OTHER]) == []
+
+
+def annotated_by_event(
+    monkeypatch,
+    exp_api,
+    depapis,
+    event_type="MODIFIED",
+    fail=(),
+    annotation=operator.PROVIDER_READY_ANNOTATION,
+):
     """Run the ExposedAPI event handler, and return the names of the DependentAPIs it annotated."""
     annotated = []
+    name = exp_api["metadata"]["name"]
+    value = {
+        operator.PROVIDER_READY_ANNOTATION: f"components/{name}@7",
+        operator.PROVIDER_GONE_ANNOTATION: f"url-of-{name} components/{name}@7",
+    }[annotation]
 
     class FakeApi:
         def list_cluster_custom_object(self, group, version, plural):
@@ -297,13 +461,7 @@ def annotated_by_event(monkeypatch, exp_api, depapis, event_type="MODIFIED", fai
         ):
             if name in fail:
                 raise operator.ApiException(status=404)
-            assert body == {
-                "metadata": {
-                    "annotations": {
-                        operator.PROVIDER_READY_ANNOTATION: f"components/{exp_api['metadata']['name']}@7"
-                    }
-                }
-            }
+            assert body == {"metadata": {"annotations": {annotation: value}}}
             annotated.append(name)
 
     monkeypatch.setattr(operator.kubernetes.client, "CustomObjectsApi", FakeApi)
@@ -331,19 +489,58 @@ def test_event_triggers_only_the_waiting_dependent_apis(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "exp_api,event_type",
+    "exp_api,event_type,expected",
     [
-        (exposed_api("c", ready=False), "MODIFIED"),
-        (exposed_api("c", url=False), "MODIFIED"),
-        (exposed_api("c", deletionTimestamp="2026-12-18T09:00:00Z"), "MODIFIED"),
-        (exposed_api("c"), "DELETED"),
+        (exposed_api("c", ready=False), "MODIFIED", ["connected"]),
+        (exposed_api("c", ready=False), None, ["connected"]),
+        (
+            exposed_api("c", deletionTimestamp="2026-12-18T09:00:00Z"),
+            "MODIFIED",
+            ["connected"],
+        ),
+        (exposed_api("c"), "DELETED", ["connected"]),
+        # no url: it was never connected to anything
+        (exposed_api("c", url=False), "MODIFIED", []),
     ],
 )
 def test_event_of_an_exposed_api_that_is_not_available(
-    monkeypatch, exp_api, event_type
+    monkeypatch, exp_api, event_type, expected
 ):
-    waiting = [dependent_api("waiting")]
-    assert annotated_by_event(monkeypatch, exp_api, waiting, event_type) == []
+    """Triggers only the DependentAPIs that are connected to it."""
+    to_another = connected_to("d")
+    to_another["metadata"]["name"] = "connected-to-another"
+    depapis = [dependent_api("waiting"), to_another, connected_to("c")]
+    assert (
+        annotated_by_event(
+            monkeypatch,
+            exp_api,
+            depapis,
+            event_type,
+            annotation=operator.PROVIDER_GONE_ANNOTATION,
+        )
+        == expected
+    )
+
+
+@pytest.mark.parametrize("event_type,ready", [("MODIFIED", True), ("DELETED", True)])
+def test_event_of_an_exposed_api_whose_specification_changed(
+    monkeypatch, event_type, ready
+):
+    """It doesn't provide the API of the DependentAPIs that connected to it before the change."""
+    changed = exposed_api("c", ready=ready)
+    changed["spec"]["specification"] = {"url": "https://example.com/TMF620-new.json"}
+    depapis = [
+        connected_to("c"),
+        dependent_api("waiting"),
+        {**connected_to("d"), "metadata": {"name": "other", "namespace": "components"}},
+    ]
+    assert annotated_by_event(
+        monkeypatch,
+        changed,
+        depapis,
+        event_type,
+        annotation=operator.PROVIDER_GONE_ANNOTATION,
+    ) == ["connected"]
 
 
 def test_event_at_operator_start_has_no_type(monkeypatch):

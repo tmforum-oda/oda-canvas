@@ -251,6 +251,43 @@ class Keycloak:
                 "get_user_by_uuid failed with HTTP status " f"{r.status_code}: {e}"
             ) from None
 
+    def has_client_role(
+        self, token: str, realm: str, client_id: str, target_client_id: str
+    ) -> bool:
+        """
+        Returns True if the service account of client_id currently holds a role
+        of the client target_client_id. Raises an exception for the caller to catch.
+
+        Args:
+            token: Bearer token from get_token()
+            realm: Keycloak realm name
+            client_id: clientId of the client whose service account needs the role
+            target_client_id: clientId of the client that owns the role
+        """
+        clients = self.get_client_list(token, realm)
+        if client_id not in clients or target_client_id not in clients:
+            return False
+        admin_url = self._url + "/admin/realms/" + realm
+        headers = {"Authorization": "Bearer " + token}
+        try:
+            r = requests.get(
+                f"{admin_url}/clients/{clients[client_id]}/service-account-user",
+                headers=headers,
+            )
+            if r.status_code in (400, 404):
+                return False  # the client has no service account
+            r.raise_for_status()
+            r = requests.get(
+                f"{admin_url}/users/{r.json()['id']}/role-mappings/clients/{clients[target_client_id]}",
+                headers=headers,
+            )
+            r.raise_for_status()
+            return bool(r.json())
+        except requests.HTTPError as e:
+            raise RuntimeError(
+                f"has_client_role failed with HTTP status {r.status_code}: {e}"
+            ) from None
+
     def get_realm_events_config(self, token: str, realm: str) -> dict:
         """
         GETs the event configuration for a realm, including whether

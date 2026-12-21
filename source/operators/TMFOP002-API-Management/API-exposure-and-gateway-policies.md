@@ -11,7 +11,7 @@ It is for component developers, who declare the APIs and policies, and for Canva
 3. **The API operator configures the gateway.** The Canvas runs one API operator, chosen when it is installed. It routes the API's path to the implementation service, applies the policies it supports, and writes two things back to the `ExposedAPI`'s status:
    - `apiStatus.url`: the public URL, built from the gateway's external address (or a fixed public hostname, if one is set) and the API's path;
    - `implementation.ready`: `true` while at least one pod of the implementation service is ready, and `false` when there is none, for example during an outage.
-4. **The component becomes `Complete`** when every exposed API has a URL and a ready implementation. If an API stops being ready, the component goes back to `In-Progress-CompCon` until it is ready again.
+4. **The component becomes `Complete`** when every exposed API has a URL and a ready implementation. If an API stops being ready, the component goes back to `In-Progress-CompCon`, and the dependent APIs of other components that use the API are disconnected until it is ready again.
 
 The component never configures the gateway itself, and gets no permissions to do so. The component developer says what the API needs, and the platform team decides, by choosing the API operator, how that is done.
 

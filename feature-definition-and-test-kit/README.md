@@ -59,6 +59,7 @@ The list below shows the features organized by use case, with their current test
 - ✅ [F003 - Optional Dependent APIs](features/UC007-F003-Dependent-APIs-Optional-Dependent-APIs.feature)
 - ✅ [F005 - Connect a Dependent API when another component starts to provide the API](features/UC007-F005-Dependent-APIs-Connect-When-Provider-Becomes-Ready.feature)
 - ✅ [F006 - Update a Dependent API when the component changes it](features/UC007-F006-Dependent-APIs-Update-Dependent-API.feature)
+- ✅ [F007 - Disconnect a Dependent API when the component that provides the API goes away](features/UC007-F007-Dependent-APIs-Disconnect-When-Provider-Goes-Away.feature)
 
 ### UC010 - Authentication External
 
