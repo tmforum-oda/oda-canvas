@@ -28,8 +28,8 @@ no tests.
 Some useful variations:
 
 ```bash
-# Only the tests with "deleting" in their name
-pytest componentOperatorTest_STATUS.py -k deleting
+# Only the tests with "stale" in their name
+pytest componentOperatorTest_STATUS.py -k stale
 
 # List the tests without running them
 pytest componentOperatorTest_STATUS.py --collect-only -q
