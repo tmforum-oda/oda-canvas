@@ -167,9 +167,11 @@ def configure(settings: kopf.OperatorSettings, **_):
 #     value='In-Progress-IDConfOp',
 #     retries=5
 # )
-@kopf.on.resume(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL, retries=5)
-@kopf.on.create(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL, retries=5)
-@kopf.on.update(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL, retries=5)
+# No limit on the retries. An IdentityConfig that is packaged separately in the component's Helm chart exists
+# before the component's own API is running, and the listener can only be registered once it is.
+@kopf.on.resume(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL)
+@kopf.on.create(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL)
+@kopf.on.update(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL)
 def identityConfig(
     meta, spec, status, body, namespace, labels, name, old, new, **kwargs
 ):
