@@ -1111,10 +1111,10 @@ async def processDependentAPIs(
     name: str,
     segment: str,
 ) -> None:
-    """Create and delete the DependentAPIs of one segment (coreFunction, managementFunction or securityFunction).
+    """Create, update and delete the DependentAPIs of one segment (coreFunction, managementFunction or securityFunction).
 
     The DependentAPIs that the previous spec declared and the new spec doesn't are deleted. Every
-    DependentAPI that the new spec declares is created if it doesn't exist yet.
+    DependentAPI that the new spec declares is created, or patched if it exists with a different spec.
 
     Args:
         * logw (LogWrapper): The log wrapper instance for consistent logging
@@ -1147,14 +1147,13 @@ async def processDependentAPIs(
         await deleteDependentAPI(logw, cr_name, namespace, segment)
 
     for cr_name, api in desired.items():
-        # TODO[FH] implement check for update: an existing DependentAPI is left unchanged
         await applyChildResource(
             logw,
             DEPENDENTAPI_PLURAL,
             DEPENDENTAPI_VERSION,
             namespace,
             constructDependentAPIResourcePayload(api, cr_name, segment),
-            update_existing=False,
+            remove_old_fields=True,
         )
 
 
@@ -1245,8 +1244,31 @@ async def getChildResource(logw: LogWrapper, plural, version, namespace, name):
         raise kopf.TemporaryError(f"Exception reading {plural}/{name}.")
 
 
+def withOldFieldsRemoved(existing_spec: dict, spec: dict) -> dict:
+    """Build the merge patch that turns an existing spec into the wanted one.
+
+    A merge patch leaves a field that it doesn't mention as it is, so a field that the wanted spec no
+    longer has is set to None, which removes it.
+
+    :meta private:
+    """
+    patch = dict.fromkeys(existing_spec.keys() - spec.keys())
+    for key, value in spec.items():
+        current = existing_spec.get(key)
+        if isinstance(current, dict) and isinstance(value, dict):
+            value = withOldFieldsRemoved(current, value)
+        patch[key] = value
+    return patch
+
+
 async def applyChildResource(
-    logw: LogWrapper, plural, version, namespace, resource, update_existing=True
+    logw: LogWrapper,
+    plural,
+    version,
+    namespace,
+    resource,
+    update_existing=True,
+    remove_old_fields=False,
 ):
     """Create a child Custom Resource of a Component, or patch it if its spec has changed.
 
@@ -1260,7 +1282,9 @@ async def applyChildResource(
         * version (String): The API version of the child resource type
         * namespace (String): The namespace for the Component and its children
         * resource (Dict): The child resource, as built by one of the construct...ResourcePayload helpers
-        * update_existing (Boolean): Patch the spec of a child that already exists, if it has changed
+        * update_existing (Boolean): Patch the spec of a child that already exists, if it has changed.
+          A child that was packaged separately in the Helm chart is never patched.
+        * remove_old_fields (Boolean): When patching, also remove the spec fields that resource doesn't have
 
     Returns:
         No return value. The child's status is not copied into the Component.
@@ -1298,7 +1322,16 @@ async def applyChildResource(
                 body=resource,
             )
             logw.debugInfo(f"{resource['kind']} created {resource_name}", created)
-        elif update_existing and existing.get("spec") != resource["spec"]:
+        elif (
+            update_existing
+            and not isPackagedSeparately(existing)
+            and existing.get("spec") != resource["spec"]
+        ):
+            if remove_old_fields:
+                spec_patch = withOldFieldsRemoved(
+                    existing.get("spec") or {}, resource["spec"]
+                )
+                resource = {**resource, "spec": spec_patch}
             logw.debug(f"Old {resource['kind']} spec {existing.get('spec')}")
             logw.debug(f"New {resource['kind']} spec {resource['spec']}")
             patched = custom_objects_api.patch_namespaced_custom_object(
@@ -1512,7 +1545,7 @@ def constructDependentAPIResourcePayload(inDependentAPI, cr_name, segment=None):
     spec["apiType"] = inDependentAPI.get("apiType", "openapi")
 
     # ----- OPTIONAL FIELDS -----
-    if "id" in inDependentAPI:
+    if inDependentAPI.get("id") is not None:
         spec["id"] = inDependentAPI["id"]
 
     if "apiSDO" in inDependentAPI:

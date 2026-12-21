@@ -15,7 +15,8 @@ type: application
 # This is the chart version. This version number should be incremented each time you make changes
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
-version: 2.0.0
+version: 2.1.0
+# version: 2.1.0 - issues 733, 734 - a DependentAPI never connects to an ExposedAPI of its own component, connects as soon as a matching ExposedAPI becomes ready, and again when its specification changes
 # version: 2.0.0 - issue 725 - DependentAPI status is no longer copied into the parent Component. Needs version 2 of the component operator
 # version: 1.0.6 - issue 656 - add oda.tmforum.org operator labels so Canvas Portal v2 discovers the operator
 # version: 1.0.5 - support Component-Registry for discovery of exposed APIs

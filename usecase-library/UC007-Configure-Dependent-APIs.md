@@ -6,6 +6,9 @@ This use-case describes how a component discovers the url and credentials for a 
 
 * The ODA Components are **not** given raised privileges to query the Canvas to find their dependencies; Instead, the component must call an API Service at a fixed url `info.canvas.svc.cluster.local`. The service implements the [Service Inventory API](https://www.tmforum.org/resources/standard/tmf638-service-inventory-api-user-guide-v5-0-0/) API and should return to each component just the dependent APIs that the component has been authorized to call.
 
+* A dependency is always on **another** component. The Canvas never connects a dependent API to an API that the same component exposes, even when that API has the specification the component depends on. For example, a federated product catalog that exposes TMF620 and depends on a downstream TMF620 needs a second product catalog component. Until another component provides the API, the dependent API isn't ready and the component stays at `In-Progress-DepApi`, unless the dependent API is [optional](#optional-dependent-apis). The components can be installed in any order: the dependent API connects as soon as a matching API on another component becomes ready.
+* When a component changes the specification of a dependent API, the Canvas updates the dependent API and looks for a provider of the new specification. Until there is one, the dependent API isn't ready.
+
 The use case below shows a **Product Inventory** with a dependency on a downstream **Product Catalog**. In the use case there are two product catalog APIs provided for a **Retail Catalog** and a **Wholesale Catalog**. 
 
 ![discoverDependentAPI](./pumlFiles/discover-dependent-API.svg)
@@ -81,6 +84,7 @@ The Service Inventory payload for a dependent API with name `downstreamproductca
 	"@type": "Service"
 }
 ```
+
 ## Optional dependent APIs
 
 A component specification can mark a dependent API as optional. For example, the TMFC012 Resource Inventory component lists TMF669, TMF632 and TMF673/674/675 as optional dependent APIs. The component works without them and uses them when they are available.
@@ -100,7 +104,7 @@ To declare an optional dependent API, set `required: false` on the `dependentAPI
 
 The `required` flag is optional and defaults to `true`, so a dependent API without the flag is required. The Canvas handles the two kinds of dependent API as follows:
 
-* The Component Operator creates a DependentAPI resource for every dependent API, required or optional, and sets its `spec.required` from the `required` flag when it creates the resource. The dependency operator resolves an optional dependent API in the same way as a required one.
+* The Component Operator creates a DependentAPI resource for every dependent API, required or optional, and sets its `spec.required` from the `required` flag, also when the flag changes later. The dependency operator resolves an optional dependent API in the same way as a required one.
 * Only the **required** dependent APIs hold the Component at the `In-Progress-DepApi` deployment status. Once every required dependent API is ready, the Component moves to `Complete`, even if some optional dependent APIs are not resolved.
 * The Component reports the optional dependent APIs that are not yet resolved in `status['summary/status'].optionalDependentAPIsPending`. A Component at `Complete` with a non-zero count is running without some of its optional dependencies.
 * Each DependentAPI carries the `required` flag in its `spec`, and reports whether it is ready in `status.implementation.ready`.

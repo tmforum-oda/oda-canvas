@@ -173,7 +173,7 @@ component-operator:
   deployment:
     operatrorName: component-operator
     compopImage: tmforumodacanvas/component-operator
-    compopVersion: 2.1.0
+    compopVersion: 2.2.0
     compopPrereleaseSuffix: 
     imagePullPolicy: IfNotPresent
     istioGateway: true
@@ -216,7 +216,7 @@ identityconfig-operator-keycloak:
 dependentapi-simple-operator:
   enabled: true
   image: tmforumodacanvas/dependentapi-simple-operator
-  version: 2.0.0
+  version: 2.1.0
   prereleaseSuffix: 
 
   imagePullPolicy: IfNotPresent
@@ -230,7 +230,7 @@ dependency-management-keycloak-authz:
   deployment:
     operatorName: dependency-management-keycloak-authz
     image: tmforumodacanvas/dependency-management-keycloak-authz
-    version: 2.0.0
+    version: 2.1.0
     prereleaseSuffix: 
     imagePullPolicy: IfNotPresent
     keycloak:

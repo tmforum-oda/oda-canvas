@@ -142,6 +142,11 @@ def test_get_upstream_registries(comp_reg, rfmock):
     ), f"Unexpected registry URL: {regs[0]}"
 
 
+def test_get_upstream_sources(comp_reg, rfmock):
+    rfmock.mock_get("hub", f"get_upstream_registries", 200)
+    assert list(comp_reg.get_upstream_sources().values()) == ["canvas-compreg"]
+
+
 if __name__ == "__main__":
     # _clean_all()
     pytest.main(
