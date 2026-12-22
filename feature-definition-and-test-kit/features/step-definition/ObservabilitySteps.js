@@ -12,6 +12,8 @@ chai.use(require('chai-http'));
 const NAMESPACE = 'components';
 const DEFAULT_RELEASE_NAME = 'ctk';
 const SERVICEMONITOR_TIMEOUT = 30 * 1000; // 30 seconds
+const UNINSTALL_TIMEOUT = 300 * 1000; // 5 minutes
+const TIMEOUT_BUFFER = 5 * 1000; // 5 seconds as additional buffer to the timeout above for the wrapping function
 const CLEANUP_PACKAGE = false; // set to true to uninstall the package after each Scenario
 
 setDefaultTimeout(20 * 1000);
@@ -343,7 +345,7 @@ Then('I should see new OpenTelemetry events in the OpenTelemetry Collector', asy
 });
 
 // Clean up after tests if configured
-After(async function () {
+After({timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function () {
   if (CLEANUP_PACKAGE && global.currentReleaseName) {
     try {
       console.log(`\\n=== Cleaning up package '${global.currentReleaseName}' ===`);
