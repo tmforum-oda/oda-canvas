@@ -40,6 +40,8 @@ kopf run --namespace=components --standalone .\componentOperator.py
 
 This mode will use the kubeconfig file (typically located at `$HOME/.kube/config`). As long as `kubectl` is correctly configured for your cluster, the operator should work. 
 
+The operator also has unit tests that need no cluster: see [component-management/test](component-management/test/README.md).
+
 You need to ensure you turn-off the operator executing in Kubernetes (for example, by setting the replicas to 0 in the operator Deployment).
 
 The command above will execute just the component operator. You will also need to execute the other operators relevant for your Canvas implementation - these can be executed in separate terminal command-lines.

@@ -3,9 +3,8 @@
 Normally this module is deployed as part of an ODA Canvas. It uses the kopf kubernetes operator framework (https://kopf.readthedocs.io/).
 It registers handler functions for:
 
-1. New ODA Components - to create, update or delete child API custom resources. see `coreAPIs <#componentOperator.componentOperator.coreAPIs>`_ and `securityAPIs <#componentOperator.componentOperator.securityAPIs>`_
-2a. For status updates in the child API Custom resources, so that the Component status reflects a summary of all the childrens status. see `updateAPIStatus <#componentOperator.componentOperator.updateAPIStatus>`_ and `updateAPIReady <#componentOperator.componentOperator.updateAPIReady>`_
-2b. For status updates in the child DependentAPI Custom resources, so that the Component status reflects a summary of all the childrens status. see `updateDependentAPIStatus <#componentOperator.componentOperator.updateDependentAPIStatus>`_ and `updateDependentAPIReady <#componentOperator.componentOperator.updateDependentAPIReady>`_
+1. New ODA Components - to create, update or delete child ExposedAPI, DependentAPI, SecretsManagement and IdentityConfig custom resources. see `coreAPIs <#componentOperator.componentOperator.coreAPIs>`_ and `securityAPIs <#componentOperator.componentOperator.securityAPIs>`_
+2. Changes to those child resources, so that the Component's deployment status (status.summary/status.deployment_status) reflects the status of all its children. Each child reports its own status, and only the overall deployment status is stored in the Component. see `childChanged <#componentOperator.componentOperator.childChanged>`_ and `calculateDeploymentStatus <#componentOperator.componentOperator.calculateDeploymentStatus>`_
 3. For new Services, Deployments, PersistentVolumeClaims and Jobs that have a oda.tmforum.org/componentName label. These resources are updated to become children of the ODA Component resource. see `adopt_deployment <#componentOperator.componentOperator.adopt_deployment>`_ , `adopt_persistentvolumeclaim <#componentOperator.componentOperator.adopt_persistentvolumeclaim>`_ , `adopt_job <#componentOperator.componentOperator.adopt_job>`_ and `adopt_service <#componentOperator.componentOperator.adopt_service>`_
 """
 
@@ -18,6 +17,9 @@ import os
 import asyncio
 from log_wrapper import LogWrapper, logwrapper
 import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Callable
 
 # Setup logging
 logging_level = os.environ.get("LOGGING", logging.INFO)
@@ -72,390 +74,303 @@ IDENTITY_PROVIDER_NOT_SET = "Not set"
 PUBLISHEDNOTIFICATIONS_PLURAL = "publishednotifications"
 SUBSCRIBEDNOTIFICATIONS_PLURAL = "subscribednotifications"
 
-# Segment configuration registry mapping handler names to their spec paths, status keys, and segment constants.
-# This enables generic processing of ExposedAPIs and DependentAPIs across coreFunction, managementFunction, and securityFunction functions.
-SEGMENT_CONFIG = {
-    "coreAPIs": {
-        "spec_path": "coreFunction",
-        "status_key": "coreAPIs",
-        "segment": "coreFunction",
-    },
-    "managementAPIs": {
-        "spec_path": "managementFunction",
-        "status_key": "managementAPIs",
-        "segment": "managementFunction",
-    },
-    "securityAPIs": {
-        "spec_path": "securityFunction",
-        "status_key": "securityAPIs",
-        "segment": "securityFunction",
-    },
-    "coreDependentAPIs": {
-        "spec_path": "coreFunction",
-        "status_key": "coreDependentAPIs",
-        "segment": "coreFunction",
-    },
-    "managementDependentAPIs": {
-        "spec_path": "managementFunction",
-        "status_key": "managementDependentAPIs",
-        "segment": "managementFunction",
-    },
-    "securityDependentAPIs": {
-        "spec_path": "securityFunction",
-        "status_key": "securityDependentAPIs",
-        "segment": "securityFunction",
-    },
-}
+# The Component segments that can declare ExposedAPIs and DependentAPIs.
+SEGMENTS = ("coreFunction", "managementFunction", "securityFunction")
+
+# Status keys that earlier versions of the Canvas cached in the Component status. The status of each
+# child now lives only in the child resource, so these keys are removed from existing Components the
+# first time their deployment status is calculated (see build_status_patch).
+LEGACY_STATUS_KEYS = (
+    "coreAPIs",
+    "managementAPIs",
+    "securityAPIs",
+    "coreDependentAPIs",
+    "managementDependentAPIs",
+    "securityDependentAPIs",
+    "securitySecretsManagement",
+    "identityConfig",
+    "identityConfig/status.summary/status.deployment_status",
+    "publishedEvents",
+    "subscribedEvents",
+)
+
+# The key kopf uses for the summary handler result in earlier versions. Kept, because the Canvas
+# portals, the BDD tests, the Resource Inventory and the Component CRD printer column all read
+# status.summary/status.deployment_status.
+SUMMARY_STATUS_KEY = "summary/status"
 
 
-# try to recover from broken watchers https://github.com/nolar/kopf/issues/1036
+# The finalizer name this operator uses. It must not be kopf's default, which every other kopf
+# operator in the Canvas shares: this operator watches the child resources (ExposedAPI, DependentAPI,
+# IdentityConfig, SecretsManagement) with kopf.on.event only, and kopf removes its finalizer from any
+# object it watches without a deletion handler. With the shared name it would strip the finalizer
+# that the child's own operator needs to run its deletion handler, and fight that operator over it.
+# This operator has no deletion handlers, so it never adds this finalizer.
+OPERATOR_FINALIZER = "oda.tmforum.org/component-operator"
+
+
+# Run all the handlers of a change in one go, on the same version of the Component. By default kopf runs
+# one handler at a time, each on the latest version, and then records the latest version as handled. A
+# change that arrived in between never reached the handlers that had already run.
+kopf.set_default_lifecycle(kopf.lifecycles.all_at_once)
+
+
 @kopf.on.startup()
 def configure(settings: kopf.OperatorSettings, **_):
+    # try to recover from broken watchers https://github.com/nolar/kopf/issues/1036
     settings.watching.server_timeout = 1 * 60
+    settings.persistence.finalizer = OPERATOR_FINALIZER
 
 
-@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-async def coreAPIs(meta, spec, status, body, namespace, labels, name, **kwargs):
-    """Handler function for **coreFunction** part new or updated components.
+async def reconcileExposedAPIs(handler_name, segment, spec, old, body, namespace, name):
+    """Create, update and delete the ExposedAPIs that one segment of a Component declares.
 
-    Processes the **coreFunction** part of the component envelope and creates the child API resources.
+    Shared by the coreAPIs, managementAPIs and securityAPIs handlers.
 
     Args:
-        * meta (Dict): The metadata from the yaml component envelope
-        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
-        * status (Dict): The status from the yaml component envelope showing the actual state.
-        * body (Dict): The entire yaml component envelope
-        * namespace (String): The namespace for the component
-        * labels (Dict): The labels attached to the component. All ODA Components (and their children) should have a oda.tmforum.org/componentName label
-        * name (String): The name of the component
+        * handler_name (String): The name of the calling handler, for logging
+        * segment (String): coreFunction, managementFunction or securityFunction
+        * spec (Dict): The Component spec (desired state)
+        * old (Dict): The Component before this update, or None on create and resume
+        * body (Dict): The entire Component
+        * namespace (String): The namespace for the Component
+        * name (String): The name of the Component
 
     Returns:
-        Dict: The coreAPIs status that is put into the component envelope status field.
+        None, so that nothing is stored in the Component status.
 
-    :meta public:
+    :meta private:
     """
-    logw = LogWrapper(handler_name="coreAPIs", function_name="coreAPIs")
+    logw = LogWrapper(handler_name=handler_name, function_name=handler_name)
     logw.set(
         component_name=quick_get_comp_name(body),
         resource_name=quick_get_comp_name(body),
     )
-    logw.debugInfo("coreAPIs handler called", body)
-
-    # del unused-arguments for linting
-    del meta, labels, kwargs
-
-    config = SEGMENT_CONFIG["coreAPIs"]
+    logw.debugInfo(f"{handler_name} handler called", body)
     try:
-        apiChildren = await processExposedAPIs(
-            logw,
-            spec,
-            status,
-            namespace,
-            name,
-            config["spec_path"],
-            config["status_key"],
-            config["segment"],
+        await processExposedAPIs(
+            logw, spec, safe_get({}, old or {}, "spec"), namespace, name, segment
         )
-    except kopf.TemporaryError as e:
-        raise kopf.TemporaryError(e)  # allow the operator to retry
+    except kopf.TemporaryError:
+        raise  # allow the operator to retry
     except Exception as e:
         logw.error(f"Unhandled exception {e}: {traceback.format_exc()}")
-        return []
-
-    # Update the parent's status.
-    return apiChildren
+    return None
 
 
-@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-async def managementAPIs(meta, spec, status, body, namespace, labels, name, **kwargs):
-    """Handler function for **managementFunction** part new or updated components.
-
-    Processes the **managementFunction** part of the component envelope and creates the child API resources.
-
-    Args:
-        * meta (Dict): The metadata from the yaml component envelope
-        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
-        * status (Dict): The status from the yaml component envelope showing the actual state.
-        * body (Dict): The entire yaml component envelope
-        * namespace (String): The namespace for the component
-        * labels (Dict): The labels attached to the component. All ODA Components (and their children) should have a oda.tmforum.org/componentName label
-        * name (String): The name of the component
-
-    Returns:
-        Dict: The managementAPIs status that is put into the component envelope status field.
-
-    :meta public:
-    """
-    logw = LogWrapper(handler_name="managementAPIs", function_name="managementAPIs")
-    logw.set(
-        component_name=quick_get_comp_name(body),
-        resource_name=quick_get_comp_name(body),
-    )
-    logw.debugInfo("managementAPIs handler called", body)
-
-    # del unused-arguments for linting
-    del meta, labels, kwargs
-
-    config = SEGMENT_CONFIG["managementAPIs"]
-    try:
-        apiChildren = await processExposedAPIs(
-            logw,
-            spec,
-            status,
-            namespace,
-            name,
-            config["spec_path"],
-            config["status_key"],
-            config["segment"],
-        )
-    except kopf.TemporaryError as e:
-        raise kopf.TemporaryError(e)  # allow the operator to retry
-    except Exception as e:
-        logw.error(f"Unhandled exception {e}: {traceback.format_exc()}")
-        return []
-
-    # Update the parent's status.
-    return apiChildren
-
-
-@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-async def securityAPIs(meta, spec, status, body, namespace, labels, name, **kwargs):
-    """Handler function for **securityFunction** part new or updated components.
-
-    Processes the **securityFunction** part of the component envelope and creates the child API resources.
-
-    Args:
-        * meta (Dict): The metadata from the yaml component envelope
-        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
-        * status (Dict): The status from the yaml component envelope showing the actual state.
-        * body (Dict): The entire yaml component envelope
-        * namespace (String): The namespace for the component
-        * labels (Dict): The labels attached to the component. All ODA Components (and their children) should have a oda.tmforum.org/componentName label
-        * name (String): The name of the component
-
-    Returns:
-        Dict: The securityAPIs status that is put into the component envelope status field.
-
-    :meta public:
-    """
-    logw = LogWrapper(handler_name="securityAPIs", function_name="securityAPIs")
-    logw.set(
-        component_name=quick_get_comp_name(body),
-        resource_name=quick_get_comp_name(body),
-    )
-    logw.debugInfo("securityAPIs handler called", body)
-
-    # del unused-arguments for linting
-    del meta, labels, kwargs
-
-    config = SEGMENT_CONFIG["securityAPIs"]
-    try:
-        apiChildren = await processExposedAPIs(
-            logw,
-            spec,
-            status,
-            namespace,
-            name,
-            config["spec_path"],
-            config["status_key"],
-            config["segment"],
-        )
-    except kopf.TemporaryError as e:
-        raise kopf.TemporaryError(e)  # allow the operator to retry
-    except Exception as e:
-        logw.error(f"Unhandled exception {e}: {traceback.format_exc()}")
-        return []
-
-    # Update the parent's status.
-    return apiChildren
-
-
-@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-async def coreDependentAPIs(
-    meta, spec, status, body, namespace, labels, name, **kwargs
+async def reconcileDependentAPIs(
+    handler_name, segment, spec, old, body, namespace, name
 ):
-    """Handler function for **coreFunction** part new or updated components.
+    """Create, update and delete the DependentAPIs that one segment of a Component declares.
 
-    Processes the **coreFunction.dependentAPIs** part of the component envelope and creates the child DependentAPI resources.
+    Shared by the coreDependentAPIs, managementDependentAPIs and securityDependentAPIs handlers.
 
     Args:
-        * meta (Dict): The metadata from the yaml component envelope
-        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
-        * status (Dict): The status from the yaml component envelope showing the actual state.
-        * body (Dict): The entire yaml component envelope
-        * namespace (String): The namespace for the component
-        * labels (Dict): The labels attached to the component. All ODA Components (and their children) should have a oda.tmforum.org/componentName label
-        * name (String): The name of the component
+        * handler_name (String): The name of the calling handler, for logging
+        * segment (String): coreFunction, managementFunction or securityFunction
+        * spec (Dict): The Component spec (desired state)
+        * old (Dict): The Component before this update, or None on create and resume
+        * body (Dict): The entire Component
+        * namespace (String): The namespace for the Component
+        * name (String): The name of the Component
 
     Returns:
-        Dict: The coreDependentAPIs status that is put into the component envelope status field.
+        None, so that nothing is stored in the Component status.
 
-    :meta public:
+    :meta private:
     """
-    logw = LogWrapper(
-        handler_name="coreDependentAPIs", function_name="coreDependentAPIs"
-    )
+    logw = LogWrapper(handler_name=handler_name, function_name=handler_name)
     logw.set(
         component_name=quick_get_comp_name(body),
         resource_name=quick_get_comp_name(body),
     )
-    logw.debugInfo("coreDependentAPIs handler called", body)
-
-    # del unused-arguments for linting
-    del meta, labels, kwargs
-
-    config = SEGMENT_CONFIG["coreDependentAPIs"]
+    logw.debugInfo(f"{handler_name} handler called", body)
     try:
-        dependentAPIChildren = await processDependentAPIs(
-            logw,
-            spec,
-            status,
-            namespace,
-            name,
-            config["spec_path"],
-            config["status_key"],
-            config["segment"],
+        await processDependentAPIs(
+            logw, spec, safe_get({}, old or {}, "spec"), namespace, name, segment
         )
-    except kopf.TemporaryError as e:
-        raise kopf.TemporaryError(e)  # allow the operator to retry
+    except kopf.TemporaryError:
+        raise  # allow the operator to retry
     except Exception as e:
         logw.error(f"Unhandled exception {e}: {traceback.format_exc()}")
-        return []
-
-    logw.info(f"result for status {dependentAPIChildren}")
-
-    # Update the parent's status.
-    return dependentAPIChildren
+    return None
 
 
 @kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
 @kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
 @kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-async def managementDependentAPIs(
-    meta, spec, status, body, namespace, labels, name, **kwargs
-):
-    """Handler function for **managementFunction** part new or updated components.
+async def coreAPIs(spec, body, namespace, name, old=None, **kwargs):
+    """Handler for the **coreFunction.exposedAPIs** of new or updated components.
 
-    Processes the **managementFunction.dependentAPIs** part of the component envelope and creates the child DependentAPI resources.
+    Creates, updates and deletes the child ExposedAPI resources. Their status is not copied into the
+    Component: see `updateDeploymentStatus <#componentOperator.componentOperator.updateDeploymentStatus>`_.
 
     Args:
-        * meta (Dict): The metadata from the yaml component envelope
         * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
-        * status (Dict): The status from the yaml component envelope showing the actual state.
         * body (Dict): The entire yaml component envelope
         * namespace (String): The namespace for the component
-        * labels (Dict): The labels attached to the component. All ODA Components (and their children) should have a oda.tmforum.org/componentName label
         * name (String): The name of the component
+        * old (Dict): The component before this update (None on create and resume)
 
     Returns:
-        Dict: The managementDependentAPIs status that is put into the component envelope status field.
+        None
 
     :meta public:
     """
-    logw = LogWrapper(
-        handler_name="managementDependentAPIs", function_name="managementDependentAPIs"
+    return await reconcileExposedAPIs(
+        "coreAPIs", "coreFunction", spec, old, body, namespace, name
     )
-    logw.set(
-        component_name=quick_get_comp_name(body),
-        resource_name=quick_get_comp_name(body),
-    )
-    logw.debugInfo("managementDependentAPIs handler called", body)
-
-    # del unused-arguments for linting
-    del meta, labels, kwargs
-
-    config = SEGMENT_CONFIG["managementDependentAPIs"]
-    try:
-        dependentAPIChildren = await processDependentAPIs(
-            logw,
-            spec,
-            status,
-            namespace,
-            name,
-            config["spec_path"],
-            config["status_key"],
-            config["segment"],
-        )
-    except kopf.TemporaryError as e:
-        raise kopf.TemporaryError(e)  # allow the operator to retry
-    except Exception as e:
-        logw.error(f"Unhandled exception {e}: {traceback.format_exc()}")
-        return []
-
-    logw.info(f"result for status {dependentAPIChildren}")
-
-    # Update the parent's status.
-    return dependentAPIChildren
 
 
 @kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
 @kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
 @kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-async def securityDependentAPIs(
-    meta, spec, status, body, namespace, labels, name, **kwargs
-):
-    """Handler function for **securityFunction** part new or updated components.
+async def managementAPIs(spec, body, namespace, name, old=None, **kwargs):
+    """Handler for the **managementFunction.exposedAPIs** of new or updated components.
 
-    Processes the **securityFunction.dependentAPIs** part of the component envelope and creates the child DependentAPI resources.
+    Creates, updates and deletes the child ExposedAPI resources.
 
     Args:
-        * meta (Dict): The metadata from the yaml component envelope
         * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
-        * status (Dict): The status from the yaml component envelope showing the actual state.
         * body (Dict): The entire yaml component envelope
         * namespace (String): The namespace for the component
-        * labels (Dict): The labels attached to the component. All ODA Components (and their children) should have a oda.tmforum.org/componentName label
         * name (String): The name of the component
+        * old (Dict): The component before this update (None on create and resume)
 
     Returns:
-        Dict: The securityDependentAPIs status that is put into the component envelope status field.
+        None
 
     :meta public:
     """
-    logw = LogWrapper(
-        handler_name="securityDependentAPIs", function_name="securityDependentAPIs"
+    return await reconcileExposedAPIs(
+        "managementAPIs", "managementFunction", spec, old, body, namespace, name
     )
-    logw.set(
-        component_name=quick_get_comp_name(body),
-        resource_name=quick_get_comp_name(body),
+
+
+@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+async def securityAPIs(spec, body, namespace, name, old=None, **kwargs):
+    """Handler for the **securityFunction.exposedAPIs** of new or updated components.
+
+    Creates, updates and deletes the child ExposedAPI resources.
+
+    Args:
+        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
+        * body (Dict): The entire yaml component envelope
+        * namespace (String): The namespace for the component
+        * name (String): The name of the component
+        * old (Dict): The component before this update (None on create and resume)
+
+    Returns:
+        None
+
+    :meta public:
+    """
+    return await reconcileExposedAPIs(
+        "securityAPIs", "securityFunction", spec, old, body, namespace, name
     )
-    logw.debugInfo("securityDependentAPIs handler called", body)
-
-    # del unused-arguments for linting
-    del meta, labels, kwargs
-
-    config = SEGMENT_CONFIG["securityDependentAPIs"]
-    try:
-        dependentAPIChildren = await processDependentAPIs(
-            logw,
-            spec,
-            status,
-            namespace,
-            name,
-            config["spec_path"],
-            config["status_key"],
-            config["segment"],
-        )
-    except kopf.TemporaryError as e:
-        raise kopf.TemporaryError(e)  # allow the operator to retry
-    except Exception as e:
-        logw.error(f"Unhandled exception {e}: {traceback.format_exc()}")
-        return []
-
-    logw.info(f"result for status {dependentAPIChildren}")
-
-    # Update the parent's status.
-    return dependentAPIChildren
 
 
+@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+async def coreDependentAPIs(spec, body, namespace, name, old=None, **kwargs):
+    """Handler for the **coreFunction.dependentAPIs** of new or updated components.
+
+    Creates, updates and deletes the child DependentAPI resources.
+
+    Args:
+        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
+        * body (Dict): The entire yaml component envelope
+        * namespace (String): The namespace for the component
+        * name (String): The name of the component
+        * old (Dict): The component before this update (None on create and resume)
+
+    Returns:
+        None
+
+    :meta public:
+    """
+    return await reconcileDependentAPIs(
+        "coreDependentAPIs", "coreFunction", spec, old, body, namespace, name
+    )
+
+
+@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+async def managementDependentAPIs(spec, body, namespace, name, old=None, **kwargs):
+    """Handler for the **managementFunction.dependentAPIs** of new or updated components.
+
+    Creates, updates and deletes the child DependentAPI resources.
+
+    Args:
+        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
+        * body (Dict): The entire yaml component envelope
+        * namespace (String): The namespace for the component
+        * name (String): The name of the component
+        * old (Dict): The component before this update (None on create and resume)
+
+    Returns:
+        None
+
+    :meta public:
+    """
+    return await reconcileDependentAPIs(
+        "managementDependentAPIs",
+        "managementFunction",
+        spec,
+        old,
+        body,
+        namespace,
+        name,
+    )
+
+
+@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+async def securityDependentAPIs(spec, body, namespace, name, old=None, **kwargs):
+    """Handler for the **securityFunction.dependentAPIs** of new or updated components.
+
+    Creates, updates and deletes the child DependentAPI resources.
+
+    Args:
+        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
+        * body (Dict): The entire yaml component envelope
+        * namespace (String): The namespace for the component
+        * name (String): The name of the component
+        * old (Dict): The component before this update (None on create and resume)
+
+    Returns:
+        None
+
+    :meta public:
+    """
+    return await reconcileDependentAPIs(
+        "securityDependentAPIs", "securityFunction", spec, old, body, namespace, name
+    )
+
+
+# A Component without ExposedAPIs is at this stage before kopf has finished with its creation. kopf then
+# sees no change of the status, so an update handler alone would never create the IdentityConfig.
+@kopf.on.resume(
+    GROUP,
+    VERSION,
+    COMPONENTS_PLURAL,
+    field="status.summary/status.deployment_status",
+    value="In-Progress-IDConfOp",
+    retries=5,
+)
+@kopf.on.create(
+    GROUP,
+    VERSION,
+    COMPONENTS_PLURAL,
+    field="status.summary/status.deployment_status",
+    value="In-Progress-IDConfOp",
+    retries=5,
+)
 @kopf.on.update(
     GROUP,
     VERSION,
@@ -483,7 +398,8 @@ async def identityConfig(
         * new (Dict): The new component (for updates)
 
     Returns:
-        Dict: The identityConfig status that is put into the component envelope status/identityConfig/status.summary/status.deployment_status field.
+        None, so that nothing is stored in the Component status. The IdentityConfig operator reports
+        the result in the IdentityConfig's own status.
     """
     logw = LogWrapper(handler_name="identityconfig", function_name="identityconfig")
     logw.set(
@@ -494,6 +410,12 @@ async def identityConfig(
 
     # del unused-arguments for linting
     del meta, status, old, new, labels, kwargs
+    if not safe_get(None, spec, "securityFunction", "canvasSystemRole"):
+        logw.info(
+            "The Component spec declares no securityFunction.canvasSystemRole: "
+            "an IdentityConfig, if the component has one, is packaged in its Helm chart"
+        )
+        return None
 
     try:
         # check if the identityConfig resource already exists
@@ -511,7 +433,6 @@ async def identityConfig(
             )
             logw.info(f"IdentityConfig resource already exists")
             logw.debug(f"IdentityConfig resource {identityConfig}")
-            identityConfigStatus = "identityConfig resource already exists"
         except ApiException as e:
             if e.status == HTTP_NOT_FOUND:
                 logw.info(f"IdentityConfig resource does not exist")
@@ -523,6 +444,21 @@ async def identityConfig(
                 raise kopf.TemporaryError(e)
 
         if identityConfig:
+            this_component = {
+                "metadata": {
+                    "ownerReferences": [
+                        {
+                            "kind": "Component",
+                            "uid": safe_get(None, body, "metadata", "uid"),
+                        }
+                    ]
+                }
+            }
+            if isStaleChild(identityConfig, this_component):
+                raise kopf.TemporaryError(
+                    f"IdentityConfig {identityConfigName} from an earlier Component is still being deleted.",
+                    delay=CHILD_REPLACE_RETRY_DELAY_SECONDS,
+                )
             # compare existing identityConfig and Patch resource if it has changed
             resourceChanged = False
             if (
@@ -575,9 +511,11 @@ async def identityConfig(
                         f"Exception when calling CustomObjectsApi->patch_namespaced_custom_object {e}"
                     )
                     raise kopf.TemporaryError(e)
-                return "identityConfig resource updated"
+                logw.info("IdentityConfig resource updated")
+                return None
             else:
-                return "identityConfig resource unchanged"
+                logw.debug("IdentityConfig resource unchanged")
+                return None
 
         else:  # identityConfig does not exist
 
@@ -641,7 +579,8 @@ async def identityConfig(
             )
             logw.info(f"createIdentityConfigResource returned {resultStatus}")
 
-            return "identityConfig resource created"
+            logw.info("IdentityConfig resource created")
+            return None
     except kopf.TemporaryError as e:
         raise e  # propagate
     except Exception as e:
@@ -652,24 +591,21 @@ async def identityConfig(
 @kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
 @kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
 @kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
-async def securitySecretsManagement(
-    meta, spec, status, body, namespace, labels, name, **kwargs
-):
-    """Handler function for **securityFunction** part new or updated components.
+async def securitySecretsManagement(spec, body, namespace, name, old=None, **kwargs):
+    """Handler for the **securityFunction.secretsManagement** part of new or updated components.
 
-    Processes the **securityFunction.secretsManagement** part of the component envelope and creates, if requested, the child SecretsManagement resource.
+    Creates the child SecretsManagement resource when the Component requests secrets management, and
+    deletes it when the request is removed from the Component.
 
     Args:
-        * meta (Dict): The metadata from the yaml component envelope
         * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
-        * status (Dict): The status from the yaml component envelope showing the actual state.
         * body (Dict): The entire yaml component envelope
         * namespace (String): The namespace for the component
-        * labels (Dict): The labels attached to the component. All ODA Components (and their children) should have a oda.tmforum.org/componentName label
         * name (String): The name of the component
+        * old (Dict): The component before this update (None on create and resume)
 
     Returns:
-        Dict: The securitySecretsManagement status that is put into the component envelope status field.
+        None, so that nothing is stored in the Component status.
 
     :meta public:
     """
@@ -683,52 +619,37 @@ async def securitySecretsManagement(
     )
     logw.debugInfo("securitySecretsManagement handler called", body)
 
-    secretsManagementStatus = {}
-    sman_name = f"sman_{name}"
-
     try:
-        oldSecuritySecretsManagement = {}
-        if status:  # if status exists (i.e. this is not a new component)
-            oldSecuritySecretsManagement = safe_get(
-                {}, status, "securitySecretsManagement"
-            )
-        logw.debug(f"Old SecretsManagement {oldSecuritySecretsManagement}")
-
-        newSecuritySecretsManagement = safe_get(
+        oldSecretsManagement = safe_get(
+            {}, old or {}, "spec", "securityFunction", "secretsManagement"
+        )
+        newSecretsManagement = safe_get(
             {}, spec, "securityFunction", "secretsManagement"
         )
-        logw.debug(f"New SecretsManagement {newSecuritySecretsManagement}")
+        logw.debug(f"Old SecretsManagement {oldSecretsManagement}")
+        logw.debug(f"New SecretsManagement {newSecretsManagement}")
 
-        if oldSecuritySecretsManagement != {} and newSecuritySecretsManagement == {}:
-            logw.info(f"Deleting SecretsManagement {sman_name}")
-            await deleteSecretsManagement(
-                logw, sman_name, name, status, namespace, "securitySecretsManagement"
-            )
-
-        if oldSecuritySecretsManagement == {} and newSecuritySecretsManagement != {}:
-            logw.info(f"Calling createSecretsManagement {sman_name}")
-            resultStatus = await createSecretsManagementResource(
+        if newSecretsManagement:
+            # TODO[FH] implement check for update: an existing SecretsManagement is left unchanged
+            await applyChildResource(
                 logw,
-                newSecuritySecretsManagement,
+                SECRETSMANAGEMENT_PLURAL,
+                SECRETSMANAGEMENT_VERSION,
                 namespace,
-                name,
-                "securitySecretsManagement",
+                constructSecretsManagementResourcePayload(newSecretsManagement),
+                update_existing=False,
             )
-            secretsManagementStatus = resultStatus
-
-        if oldSecuritySecretsManagement != {} and newSecuritySecretsManagement != {}:
-            # TODO[FH] implement check for update
-            secretsManagementStatus = newSecuritySecretsManagement
+        elif oldSecretsManagement:
+            await deleteSecretsManagement(
+                logw, name, namespace, "securitySecretsManagement"
+            )
 
     except kopf.TemporaryError as e:
         raise e  # propagate
     except Exception as e:
         logw.error(f"Unhandled exception {e}: {traceback.format_exc()}")
         raise kopf.TemporaryError(e)  # allow the operator to retry
-    logw.info(f"result for status {secretsManagementStatus}")
-
-    # Update the parent's status.
-    return secretsManagementStatus
+    return None
 
 
 @kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
@@ -749,7 +670,7 @@ async def publishedEvents(meta, spec, status, body, namespace, labels, name, **k
         * name (String): The name of the component
 
     Returns:
-        Dict: The publishedEvents status that is put into the component envelope status field.
+        None, so that nothing is stored in the Component status.
 
     :meta public:
     """
@@ -760,13 +681,12 @@ async def publishedEvents(meta, spec, status, body, namespace, labels, name, **k
     )
     logw.debugInfo("publishedEvents handler called", body)
 
-    pubChildren = []
     try:
 
         # get securityFunction exposed APIS
         try:
             publishedEvents = spec["eventNotification"]["publishedEvents"]
-            pubChildren = await asyncio.gather(
+            await asyncio.gather(
                 *[
                     createPublishedNotificationResource(
                         logw, publishedEvent, namespace, name, "publishedEvents"
@@ -782,7 +702,7 @@ async def publishedEvents(meta, spec, status, body, namespace, labels, name, **k
     except Exception as e:
         logw.error(f"Unhandled exception {e}: {traceback.format_exc()}")
 
-    return pubChildren
+    return None
 
 
 @kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
@@ -803,7 +723,7 @@ async def subscribedEvents(meta, spec, status, body, namespace, labels, name, **
         * name (String): The name of the component
 
     Returns:
-        Dict: The subscribedEvents status that is put into the component envelope status field.
+        None, so that nothing is stored in the Component status.
 
     :meta public:
     """
@@ -814,13 +734,12 @@ async def subscribedEvents(meta, spec, status, body, namespace, labels, name, **
     )
     logw.debugInfo("subscribedEvents handler called", body)
 
-    subChildren = []
     try:
 
         # get securityFunction exposed APIS
         try:
             subscribedEvents = spec["eventNotification"]["subscribedEvents"]
-            subChildren = await asyncio.gather(
+            await asyncio.gather(
                 *[
                     createSubscribedNotificationResource(
                         logw, subscribedEvent, namespace, name, "subscribedEvents"
@@ -836,7 +755,7 @@ async def subscribedEvents(meta, spec, status, body, namespace, labels, name, **
     except Exception as e:
         logw.error(f"Unhandled exception {e}: {traceback.format_exc()}")
 
-    return subChildren
+    return None
 
 
 # -------------------------------------------------- HELPER FUNCTIONS -------------------------------------------------- #
@@ -844,49 +763,12 @@ async def subscribedEvents(meta, spec, status, body, namespace, labels, name, **
 
 @logwrapper
 async def deleteExposedAPI(
-    logw: LogWrapper, deleteExposedAPIName, componentName, status, namespace, inHandler
+    logw: LogWrapper, deleteExposedAPIName, namespace, inHandler
 ):
     """Helper function to delete API Custom objects.
 
     Args:
         * deleteExposedAPIName (String): Name of the API Custom Object to delete
-        * componentName (String): Name of the component the API is linked to
-        * status (Dict): The status from the yaml component envelope.
-        * namespace (String): The namespace for the component
-
-    Returns:
-        No return value
-
-    :meta private:
-    """
-
-    logw.info(f"Deleting API {deleteExposedAPIName}")
-    custom_objects_api = kubernetes.client.CustomObjectsApi()
-    try:
-        api_response = custom_objects_api.delete_namespaced_custom_object(
-            group=GROUP,
-            version=VERSION,
-            namespace=namespace,
-            plural=EXPOSEDAPIS_PLURAL,
-            name=deleteExposedAPIName,
-        )
-        logw.debug(f"API response {api_response}")
-    except ApiException as e:
-        logw.error(
-            f"Exception when calling CustomObjectsApi->delete_namespaced_custom_object {e}"
-        )
-
-
-@logwrapper
-async def deleteDependentAPI(
-    logw: LogWrapper, dependentAPIName, componentName, status, namespace, inHandler
-):
-    """Helper function to delete DependentAPI Custom objects.
-
-    Args:
-        * dependentAPIName (String): Name of the DependentAPI Custom Resource to delete
-        * componentName (String): Name of the component the dependent API is linked to
-        * status (Dict): The status from the yaml component envelope.
         * namespace (String): The namespace for the component
         * inHandler (String): The name of the handler that called this function
 
@@ -895,35 +777,38 @@ async def deleteDependentAPI(
 
     :meta private:
     """
+    await deleteChildResource(
+        logw, EXPOSEDAPIS_PLURAL, VERSION, namespace, deleteExposedAPIName
+    )
 
-    logw.info(f"Deleting DependentAPI {dependentAPIName}")
 
-    custom_objects_api = kubernetes.client.CustomObjectsApi()
-    try:
-        dependentapi_response = custom_objects_api.delete_namespaced_custom_object(
-            group=GROUP,
-            version=DEPENDENTAPI_VERSION,
-            namespace=namespace,
-            plural=DEPENDENTAPI_PLURAL,
-            name=dependentAPIName,
-        )
-        logw.debug(f"DependentAPI response {dependentapi_response}")
-    except ApiException as e:
-        logw.error(
-            f"Exception when calling CustomObjectsApi->delete_namespaced_custom_object {e}"
-        )
+@logwrapper
+async def deleteDependentAPI(logw: LogWrapper, dependentAPIName, namespace, inHandler):
+    """Helper function to delete DependentAPI Custom objects.
+
+    Args:
+        * dependentAPIName (String): Name of the DependentAPI Custom Resource to delete
+        * namespace (String): The namespace for the component
+        * inHandler (String): The name of the handler that called this function
+
+    Returns:
+        No return value
+
+    :meta private:
+    """
+    await deleteChildResource(
+        logw, DEPENDENTAPI_PLURAL, DEPENDENTAPI_VERSION, namespace, dependentAPIName
+    )
 
 
 @logwrapper
 async def deleteSecretsManagement(
-    logw: LogWrapper, secretsManagementName, componentName, status, namespace, inHandler
+    logw: LogWrapper, secretsManagementName, namespace, inHandler
 ):
     """Helper function to delete SecretsManagement Custom objects.
 
     Args:
         * secretsManagementName (String): Name of the SecretsManagement Custom Resource to delete
-        * componentName (String): Name of the component the SecretsManagement is linked to
-        * status (Dict): The status from the yaml component envelope.
         * namespace (String): The namespace for the component
         * inHandler (String): The name of the handler that called this function
 
@@ -932,34 +817,23 @@ async def deleteSecretsManagement(
 
     :meta private:
     """
-
-    logw.info(f"Deleting SecretsManagement {secretsManagementName}")
-    custom_objects_api = kubernetes.client.CustomObjectsApi()
-    try:
-        secretsmanagement_response = custom_objects_api.delete_namespaced_custom_object(
-            group=GROUP,
-            version=SECRETSMANAGEMENT_VERSION,
-            namespace=namespace,
-            plural=SECRETSMANAGEMENT_PLURAL,
-            name=secretsManagementName,
-        )
-        logw.debug(f"SecretsManagement response {secretsmanagement_response}")
-    except ApiException as e:
-        logw.error(
-            f"Exception when calling CustomObjectsApi->delete_namespaced_custom_object {e}"
-        )
+    await deleteChildResource(
+        logw,
+        SECRETSMANAGEMENT_PLURAL,
+        SECRETSMANAGEMENT_VERSION,
+        namespace,
+        secretsManagementName,
+    )
 
 
 @logwrapper
 async def deleteIdentityConfig(
-    logw: LogWrapper, identityConfigName, componentName, status, namespace, inHandler
+    logw: LogWrapper, identityConfigName, namespace, inHandler
 ):
     """Helper function to delete IdentityConfig Custom objects.
 
     Args:
         * identityConfigName (String): Name of the IdentityConfig Custom Resource to delete
-        * componentName (String): Name of the component the IdentityConfig is linked to
-        * status (Dict): The status from the yaml component envelope.
         * namespace (String): The namespace for the component
         * inHandler (String): The name of the handler that called this function
 
@@ -968,22 +842,13 @@ async def deleteIdentityConfig(
 
     :meta private:
     """
-
-    logw.info(f"Deleting IdentityConfig {identityConfigName}")
-    custom_objects_api = kubernetes.client.CustomObjectsApi()
-    try:
-        identityconfig_response = custom_objects_api.delete_namespaced_custom_object(
-            group=GROUP,
-            version=IDENTITYCONFIG_VERSION,
-            namespace=namespace,
-            plural=IDENTITYCONFIG_PLURAL,
-            name=identityConfigName,
-        )
-        logw.debug(f"IdentityConfig response {identityconfig_response}")
-    except ApiException as e:
-        logw.error(
-            f"Exception when calling CustomObjectsApi->delete_namespaced_custom_object {e}"
-        )
+    await deleteChildResource(
+        logw,
+        IDENTITYCONFIG_PLURAL,
+        IDENTITYCONFIG_VERSION,
+        namespace,
+        identityConfigName,
+    )
 
 
 def infer_major_version_from_url(url: str, fallback: str | None = "v4") -> str:
@@ -1155,8 +1020,7 @@ def is_dependentapi_required(api: dict) -> bool:
     set the flag keep the behaviour they had before optional dependencies were supported.
 
     Args:
-        api (dict): A dependentAPI entry: a normalized spec entry, a DependentAPI spec or a
-            Component status entry.
+        api (dict): A dependentAPI entry of the Component spec, or the spec of a DependentAPI resource.
 
     Returns:
         bool: False only when ``required`` is explicitly set to false.
@@ -1167,9 +1031,13 @@ def is_dependentapi_required(api: dict) -> bool:
 
 
 def safe_get(default_value, dictionary, *paths):
+    """Get a value from nested dictionaries, or default_value if any key on the path is missing.
+
+    Accepts any Mapping, not only dict: kopf passes ``body`` and ``spec`` as read-only Mapping views.
+    """
     result = dictionary
     for path in paths:
-        if path not in result:
+        if not isinstance(result, Mapping) or path not in result:
             return default_value
         result = result[path]
     return result
@@ -1179,225 +1047,300 @@ def quick_get_comp_name(body):
     return safe_get(None, body, "metadata", "labels", componentname_label)
 
 
-def entryExists(dictionary, key, value):
-    for entry in dictionary:
-        if key in entry:
-            if entry[key] == value:
-                return True
-    return False
-
-
-def find_entry_by_keyvalue(entries, key, value):
-    for entry in entries:
-        if key in entry:
-            if entry[key] == value:
-                return entry
-    return None
-
-
-def find_entry_by_name(entries, name):
-    return find_entry_by_keyvalue(entries, "name", name)
-
-
 async def processExposedAPIs(
     logw: LogWrapper,
     spec: dict,
-    status: dict,
+    old_spec: dict,
     namespace: str,
     name: str,
-    spec_path: str,
-    status_key: str,
     segment: str,
-) -> list:
-    """Generic helper function to process ExposedAPIs for any segment (coreFunction, managementFunction, securityFunction).
+) -> None:
+    """Create, update and delete the ExposedAPIs of one segment (coreFunction, managementFunction or securityFunction).
 
-    This function consolidates the common logic for handling ExposedAPI resources across
-    all three component function types. It compares desired state (spec) with actual state
-    (status), patches existing APIs, deletes removed APIs, and creates new APIs.
+    The ExposedAPIs that the previous spec declared and the new spec doesn't are deleted. Every
+    ExposedAPI that the new spec declares is created, or patched if its spec has changed.
+    ExposedAPIs that the Component spec never declared, such as ones packaged separately in the
+    component's Helm chart, are left alone.
 
     Args:
         * logw (LogWrapper): The log wrapper instance for consistent logging
-        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
-        * status (Dict): The status from the yaml component envelope showing the actual state
+        * spec (Dict): The Component spec showing the intent (or desired state)
+        * old_spec (Dict): The Component spec before this update ({} on create and resume)
         * namespace (String): The namespace for the component
         * name (String): The name of the component
-        * spec_path (String): The path in spec to find exposedAPIs (e.g., 'coreFunction', 'managementFunction')
-        * status_key (String): The key in status where API statuses are stored (e.g., 'coreAPIs', 'managementAPIs')
-        * segment (String): The segment constant (coreFunction, managementFunction, or securityFunction)
-
-    Returns:
-        List[Dict]: The API children status list to be put into the component envelope status field.
+        * segment (String): coreFunction, managementFunction or securityFunction
 
     :meta private:
     """
-    # any existing API children of this component that have been patched
-    apiChildren = []  # fmt: skip
-    # existing API children of this component (according to previous status)
-    oldAPIs = []  # fmt: skip
+    desired = {
+        build_exposedapi_name(name, api): api
+        for api in normalize_apis(safe_get([], spec, segment, "exposedAPIs"), "exposed")
+    }
+    previous = {
+        build_exposedapi_name(name, api)
+        for api in normalize_apis(
+            safe_get([], old_spec, segment, "exposedAPIs"), "exposed"
+        )
+    }
+    logw.debug(f"Exposed API list {list(desired)}")
 
-    # normalized APIs for core Function Exposed APIs
-    # isCoreAPIs = False
-    # if status_key == "coreAPIs":
-    #    isCoreAPIs = True
-    raw_apis = safe_get([], spec, spec_path, "exposedAPIs")
-    normalized_apis = normalize_apis(raw_apis, "exposed")
+    for cr_name in sorted(previous - desired.keys()):
+        logw.info(f"Deleting ExposedAPI {cr_name}")
+        await deleteExposedAPI(logw, cr_name, namespace, segment)
 
-    # Compare desired state (spec) with actual state (status) and initiate changes
-    if status:  # if status exists (i.e. this is not a new component)
-        # Update a component - look in old and new to see if we need to delete any API resources
-        if status_key in status.keys():
-            oldAPIs = status[status_key]
-
-        # if isCoreAPIs:
-        newAPIs = normalized_apis
-        # else:
-        #    newAPIs = spec[spec_path]["exposedAPIs"]
-
-        # Find APIs in old that are missing in new, or need patching
-        for oldAPI in oldAPIs:
-            found = False
-            for newAPI in newAPIs:
-                # if isCoreAPIs:
-                expectedName = build_exposedapi_name(name, newAPI)
-                # else:
-                #    expectedName = name + "-" + newAPI["name"].lower()
-                logw.debug(f"Comparing {oldAPI['name']} to {expectedName}")
-                if oldAPI["name"] == expectedName:
-                    found = True
-                    logw.info(f"Patching ExposedAPI {oldAPI['name']}")
-                    resultStatus = await patchAPIResource(
-                        logw, newAPI, namespace, name, status_key, segment
-                    )
-                    apiChildren.append(resultStatus)
-            if not found:
-                logw.info(f"Deleting ExposedAPI {oldAPI['name']}")
-                await deleteExposedAPI(
-                    logw, oldAPI["name"], name, status, namespace, status_key
-                )
-
-    # Get exposed APIs from spec
-    # if isCoreAPIs:
-    exposedAPIs = normalized_apis
-    # else:
-    #    exposedAPIs = spec[spec_path]["exposedAPIs"]
-    logw.debug(f"Exposed API list {exposedAPIs}")
-
-    # Create any APIs that weren't already patched
-    for api in exposedAPIs:
-        # Check if we have already patched this API
-        alreadyProcessed = False
-        # if isCoreAPIs:
-        expectedName = build_exposedapi_name(name, api)
-        # else:
-        #    expectedName = name + "-" + api["name"].lower()
-        for processedAPI in apiChildren:
-            logw.debug(f"Comparing {processedAPI['name']} to {expectedName}")
-            if processedAPI["name"] == expectedName:
-                alreadyProcessed = True
-        if not alreadyProcessed:
-            logw.info(f"Calling createAPIResource {api['name']}")
-            resultStatus = await createAPIResource(
-                logw, api, namespace, name, status_key, segment
-            )
-            apiChildren.append(resultStatus)
-
-    return apiChildren
+    for cr_name, api in desired.items():
+        await applyChildResource(
+            logw,
+            EXPOSEDAPIS_PLURAL,
+            VERSION,
+            namespace,
+            constructAPIResourcePayload(api, name, segment),
+        )
 
 
 async def processDependentAPIs(
     logw: LogWrapper,
     spec: dict,
-    status: dict,
+    old_spec: dict,
     namespace: str,
     name: str,
-    spec_path: str,
-    status_key: str,
     segment: str,
-) -> list:
-    """Generic helper function to process DependentAPIs for any segment (coreFunction, managementFunction, securityFunction).
+) -> None:
+    """Create and delete the DependentAPIs of one segment (coreFunction, managementFunction or securityFunction).
 
-    This function consolidates the common logic for handling DependentAPI resources across
-    all three component function types. It compares desired state (spec) with actual state
-    (status), updates existing DependentAPIs, deletes removed ones, and creates new ones.
+    The DependentAPIs that the previous spec declared and the new spec doesn't are deleted. Every
+    DependentAPI that the new spec declares is created if it doesn't exist yet.
 
     Args:
         * logw (LogWrapper): The log wrapper instance for consistent logging
-        * spec (Dict): The spec from the yaml component envelope showing the intent (or desired state)
-        * status (Dict): The status from the yaml component envelope showing the actual state
+        * spec (Dict): The Component spec showing the intent (or desired state)
+        * old_spec (Dict): The Component spec before this update ({} on create and resume)
         * namespace (String): The namespace for the component
         * name (String): The name of the component
-        * spec_path (String): The path in spec to find dependentAPIs (e.g., 'coreFunction', 'managementFunction')
-        * status_key (String): The key in status where DependentAPI statuses are stored
-        * segment (String): The segment constant (coreFunction, managementFunction, or securityFunction)
-
-    Returns:
-        List[Dict]: The DependentAPI children status list to be put into the component envelope status field.
+        * segment (String): coreFunction, managementFunction or securityFunction
 
     :meta private:
     """
-    dependentAPIChildren = []
-    dapi_base_name = name
+    desired = {
+        build_dependentapi_name(name, api): api
+        for api in normalize_apis(
+            safe_get([], spec, segment, "dependentAPIs"), "dependent"
+        )
+        if isinstance(api, dict) and api.get("name")
+    }
+    previous = {
+        build_dependentapi_name(name, api)
+        for api in normalize_apis(
+            safe_get([], old_spec, segment, "dependentAPIs"), "dependent"
+        )
+        if isinstance(api, dict) and api.get("name")
+    }
+    logw.debug(f"Dependent API list {list(desired)}")
 
-    oldDependentAPIs = []
-    if status:  # if status exists (i.e. this is not a new component)
-        oldDependentAPIs = safe_get([], status, status_key)
+    for cr_name in sorted(previous - desired.keys()):
+        logw.info(f"Deleting DependentAPI {cr_name} ({segment})")
+        await deleteDependentAPI(logw, cr_name, namespace, segment)
 
-    raw_apis = safe_get([], spec, spec_path, "dependentAPIs")
-    newDependentAPIs = normalize_apis(raw_apis, "dependent")
-    logw.info(f"Normalized dependent APIs: {newDependentAPIs}")
+    for cr_name, api in desired.items():
+        # TODO[FH] implement check for update: an existing DependentAPI is left unchanged
+        await applyChildResource(
+            logw,
+            DEPENDENTAPI_PLURAL,
+            DEPENDENTAPI_VERSION,
+            namespace,
+            constructDependentAPIResourcePayload(api, cr_name, segment),
+            update_existing=False,
+        )
 
-    # --- build desired map by CR name ---
-    desired_by_cr_name = {}
-    for api in newDependentAPIs:
-        if not isinstance(api, dict):
-            continue
-        cr_name = build_dependentapi_name(dapi_base_name, api).lower()
-        if not cr_name:
-            continue
-        desired_by_cr_name[cr_name] = api
 
-    # Compare entries by name - handle deletions and updates
-    for oldDependentAPI in oldDependentAPIs:
-        old_cr_name = (oldDependentAPI.get("name") or "").lower()
-        if not old_cr_name:
-            continue
+def labelChildResource(resource: dict, component_name: str) -> dict:
+    """Label a child resource with the name of the Component it belongs to.
 
-        if old_cr_name not in desired_by_cr_name:
-            logw.info(f"Deleting DependentAPI {old_cr_name} ({status_key})")
-            await deleteDependentAPI(
-                logw, old_cr_name, name, status, namespace, status_key
+    The oda.tmforum.org/componentName label is how the Component operator finds the children of a
+    Component, whether it created them or they were packaged separately in the component's Helm
+    chart (ADR-0022).
+
+    Args:
+        * resource (Dict): The child resource
+        * component_name (String): The name of the Component
+
+    Returns:
+        The same resource, labelled.
+
+    :meta private:
+    """
+    resource["metadata"].setdefault("labels", {})[componentname_label] = component_name
+    return resource
+
+
+# How long applyChildResource waits for a child left over from an earlier Component with the same
+# name to be deleted, before it hands back to kopf to retry. A component that is uninstalled and
+# installed again straight away meets its old children, still being deleted, under the same names.
+CHILD_REPLACE_WAIT_SECONDS = 30
+CHILD_REPLACE_POLL_SECONDS = 2
+CHILD_REPLACE_RETRY_DELAY_SECONDS = 10
+
+
+def isStaleChild(existing: dict, resource: dict) -> bool:
+    """Is an existing child left over from before, so that it must not be reused?
+
+    It is if it is being deleted, or if it belongs to a different Component (an earlier Component
+    with the same name, whose children the garbage collector is about to delete).
+
+    Args:
+        * existing (Dict): The child resource found in the cluster
+        * resource (Dict): The child resource the Component wants, with its owner reference
+
+    Returns:
+        True if the existing child must be left to be deleted and created again.
+
+    :meta private:
+    """
+    meta = existing.get("metadata") or {}
+    if meta.get("deletionTimestamp"):
+        return True
+    wanted = componentOwnerUids(resource)
+    current = componentOwnerUids(existing)
+    return bool(wanted and current and not (wanted & current))
+
+
+def componentOwnerUids(resource: dict) -> set:
+    """The uids of the Components a resource has an owner reference to.
+
+    A child that the Component operator created has one. A child packaged separately in the
+    component's Helm chart (ADR-0022) has none: it belongs to its Component through its
+    oda.tmforum.org/componentName label.
+
+    :meta private:
+    """
+    return {
+        owner.get("uid")
+        for owner in safe_get([], resource, "metadata", "ownerReferences") or []
+        if owner.get("kind") == "Component"
+    }
+
+
+async def getChildResource(logw: LogWrapper, plural, version, namespace, name):
+    """Read a child Custom Resource of a Component, or None if it doesn't exist.
+
+    :meta private:
+    """
+    try:
+        return kubernetes.client.CustomObjectsApi().get_namespaced_custom_object(
+            group=GROUP,
+            version=version,
+            namespace=namespace,
+            plural=plural,
+            name=name,
+        )
+    except ApiException as e:
+        if e.status == HTTP_NOT_FOUND:
+            return None
+        logw.warning(f"Exception reading {plural}/{name}: {e}")
+        raise kopf.TemporaryError(f"Exception reading {plural}/{name}.")
+
+
+async def applyChildResource(
+    logw: LogWrapper, plural, version, namespace, resource, update_existing=True
+):
+    """Create a child Custom Resource of a Component, or patch it if its spec has changed.
+
+    A child with the same name that is being deleted, or that belongs to an earlier Component with
+    the same name, is never reused: this waits for it to go and then creates the child again. Reusing
+    it would leave the Component without the child once its deletion completes.
+
+    Args:
+        * logw (LogWrapper): The log wrapper instance for consistent logging
+        * plural (String): The plural of the child resource type, e.g. exposedapis
+        * version (String): The API version of the child resource type
+        * namespace (String): The namespace for the Component and its children
+        * resource (Dict): The child resource, as built by one of the construct...ResourcePayload helpers
+        * update_existing (Boolean): Patch the spec of a child that already exists, if it has changed
+
+    Returns:
+        No return value. The child's status is not copied into the Component.
+
+    :meta private:
+    """
+    resource_name = resource["metadata"]["name"]
+    custom_objects_api = kubernetes.client.CustomObjectsApi()
+    existing = await getChildResource(logw, plural, version, namespace, resource_name)
+
+    waited = 0
+    while existing is not None and isStaleChild(existing, resource):
+        if waited >= CHILD_REPLACE_WAIT_SECONDS:
+            raise kopf.TemporaryError(
+                f"{plural}/{resource_name} from an earlier Component is still being deleted.",
+                delay=CHILD_REPLACE_RETRY_DELAY_SECONDS,
             )
-        else:
-            # TODO[FH] implement check for update
-            logw.info(f"TODO: Update DependentAPI {old_cr_name}")
-            # keep the required flag in the status in step with the spec, so that
-            # the status summary honours a changed flag (issue #663)
-            dependentAPIChildren.append(
-                {
-                    **oldDependentAPI,
-                    "required": is_dependentapi_required(
-                        desired_by_cr_name[old_cr_name]
-                    ),
-                }
-            )
+        logw.info(
+            f"Waiting for {plural}/{resource_name} from an earlier Component to be deleted"
+        )
+        await asyncio.sleep(CHILD_REPLACE_POLL_SECONDS)
+        waited += CHILD_REPLACE_POLL_SECONDS
+        existing = await getChildResource(
+            logw, plural, version, namespace, resource_name
+        )
 
-    # Create new DependentAPIs
-    for cr_name, api in desired_by_cr_name.items():
-        existing = find_entry_by_name(oldDependentAPIs, cr_name)
-        if not existing:
-            logw.info(f"Calling createDependentAPI {cr_name} ({status_key})")
-            resultStatus = await createDependentAPIResource(
-                logw,
-                api,
-                namespace,
-                name,
-                cr_name,
-                status_key,
-                segment,
+    try:
+        if existing is None:
+            logw.info(f"Creating {resource['kind']} {resource_name}")
+            created = custom_objects_api.create_namespaced_custom_object(
+                group=GROUP,
+                version=version,
+                namespace=namespace,
+                plural=plural,
+                body=resource,
             )
-            dependentAPIChildren.append(resultStatus)
+            logw.debugInfo(f"{resource['kind']} created {resource_name}", created)
+        elif update_existing and existing.get("spec") != resource["spec"]:
+            logw.debug(f"Old {resource['kind']} spec {existing.get('spec')}")
+            logw.debug(f"New {resource['kind']} spec {resource['spec']}")
+            patched = custom_objects_api.patch_namespaced_custom_object(
+                group=GROUP,
+                version=version,
+                namespace=namespace,
+                plural=plural,
+                name=resource_name,
+                body=resource,
+            )
+            logw.debugInfo(f"{resource['kind']} patched {resource_name}", patched)
+    except ApiException as e:
+        logw.warning(f"Exception creating or patching {plural}/{resource_name}: {e}")
+        raise kopf.TemporaryError(
+            f"Exception creating or patching {plural}/{resource_name}."
+        )
 
-    return dependentAPIChildren
+
+async def deleteChildResource(logw: LogWrapper, plural, version, namespace, name):
+    """Delete a child Custom Resource of a Component. A child that is already gone is ignored.
+
+    Args:
+        * logw (LogWrapper): The log wrapper instance for consistent logging
+        * plural (String): The plural of the child resource type, e.g. exposedapis
+        * version (String): The API version of the child resource type
+        * namespace (String): The namespace for the Component and its children
+        * name (String): The name of the child resource
+
+    :meta private:
+    """
+    logw.info(f"Deleting {plural}/{name}")
+    try:
+        api_response = (
+            kubernetes.client.CustomObjectsApi().delete_namespaced_custom_object(
+                group=GROUP,
+                version=version,
+                namespace=namespace,
+                plural=plural,
+                name=name,
+            )
+        )
+        logw.debug(f"Delete response {api_response}")
+    except ApiException as e:
+        if e.status != HTTP_NOT_FOUND:
+            logw.error(
+                f"Exception when calling CustomObjectsApi->delete_namespaced_custom_object {e}"
+            )
 
 
 def build_exposedapi_name(component_name: str, api_entry: dict) -> str:
@@ -1483,6 +1426,7 @@ def constructAPIResourcePayload(inExposedAPI, component_name: str, segment=None)
     }
     # Make it our child: assign the namespace, name, labels, owner references, etc.
     kopf.adopt(APIResource)
+    labelChildResource(APIResource, component_name)
 
     APIResource["metadata"]["name"] = build_exposedapi_name(
         component_name, inExposedAPI
@@ -1551,8 +1495,10 @@ def constructDependentAPIResourcePayload(inDependentAPI, cr_name, segment=None):
     }
     # Make it our child: assign the namespace, name, labels, owner references, etc.
     kopf.adopt(DependentAPIResource)
-    newName = DependentAPIResource["metadata"]["ownerReferences"][0]["name"]
-    # DependentAPIResource['metadata']['name'] = f"{newName}-{dapi_name}"
+    labelChildResource(
+        DependentAPIResource,
+        DependentAPIResource["metadata"]["ownerReferences"][0]["name"],
+    )
     DependentAPIResource["metadata"]["name"] = cr_name
 
     spec = {}
@@ -1603,6 +1549,7 @@ def constructSecretsManagementResourcePayload(inSecretsManagement):
     kopf.adopt(SecretsManagementResource)
     newName = SecretsManagementResource["metadata"]["ownerReferences"][0]["name"]
     SecretsManagementResource["metadata"]["name"] = newName
+    labelChildResource(SecretsManagementResource, newName)
     SecretsManagementResource["spec"] = inSecretsManagement
     return SecretsManagementResource
 
@@ -1628,290 +1575,9 @@ def constructIdentityConfigResourcePayload(inIdentityConfig):
     kopf.adopt(IdentityConfigResource)
     newName = IdentityConfigResource["metadata"]["ownerReferences"][0]["name"]
     IdentityConfigResource["metadata"]["name"] = newName
+    labelChildResource(IdentityConfigResource, newName)
     IdentityConfigResource["spec"] = inIdentityConfig
     return IdentityConfigResource
-
-
-@logwrapper
-async def patchAPIResource(
-    logw: LogWrapper, inExposedAPI, namespace, name, inHandler, segment=None
-):
-    """Helper function to patch API Custom objects.
-
-    Args:
-        * inExposedAPI (Dict): The API definition
-        * namespace (String): The namespace for the Component and API
-        * name (String): The name of the API resource
-        * inHandler (String): The name of the handler that called this function
-        * segment (String): The segment (coreFunction, managementFunction, or securityFunction)
-
-    Returns:
-        Dict with updated API definition including uuid of the API resource and ready status.
-
-    :meta private:
-    """
-    logw.debug(f"patchAPIResource {inExposedAPI} ")
-
-    APIResource = constructAPIResourcePayload(inExposedAPI, name, segment)
-    # APIResource = constructAPIResourcePayload(inExposedAPI, segment)
-
-    apiReadyStatus = False
-    returnAPIObject = {}
-
-    try:
-        custom_objects_api = kubernetes.client.CustomObjectsApi()
-        # only patch if the API resource spec has changed
-
-        # get current api resource and compare it to APIResource
-        apiObj = custom_objects_api.get_namespaced_custom_object(
-            group=GROUP,
-            version=VERSION,
-            namespace=namespace,
-            plural=EXPOSEDAPIS_PLURAL,
-            name=APIResource["metadata"]["name"],
-        )
-
-        if not (APIResource["spec"] == apiObj["spec"]):
-            # log the difference
-            logw.debug(f"Comparing old API {APIResource['spec']}")
-            logw.debug(f"Comparing new API {apiObj['spec']}")
-
-            apiObj = custom_objects_api.patch_namespaced_custom_object(
-                group=GROUP,
-                version=VERSION,
-                namespace=namespace,
-                plural=EXPOSEDAPIS_PLURAL,
-                name=APIResource["metadata"]["name"],
-                body=APIResource,
-            )
-            apiReadyStatus = apiObj["status"]["implementation"]["ready"]
-            logw.debugInfo(
-                f"API Resource patched {APIResource["metadata"]["name"]}", apiObj
-            )
-
-        if "status" in apiObj.keys() and "apiStatus" in apiObj["status"].keys():
-            returnAPIObject = apiObj["status"]["apiStatus"]
-            returnAPIObject["uid"] = apiObj["metadata"]["uid"]
-            if "implementation" in apiObj["status"].keys():
-                returnAPIObject["ready"] = apiObj["status"]["implementation"]["ready"]
-        else:
-            returnAPIObject = {
-                "name": APIResource["metadata"]["name"],
-                "uid": apiObj["metadata"]["uid"],
-                "ready": apiReadyStatus,
-            }
-
-    except ApiException as e:
-        logw.error(f"API Exception patching {APIResource}")
-
-        raise kopf.TemporaryError("Exception patching API custom resource.")
-    return returnAPIObject
-
-
-@logwrapper
-async def createAPIResource(
-    logw: LogWrapper, inExposedAPI, namespace, name, inHandler, segment=None
-):
-    """Helper function to create or update API Custom objects.
-
-    Args:
-        * inExposedAPI (Dict): The API definition
-        * namespace (String): The namespace for the Component and API
-        * name (String): The name of the API resource
-        * inHandler (String): The name of the handler calling this function
-        * segment (String): The segment (coreFunction, managementFunction, or securityFunction)
-
-    Returns:
-        Dict with API definition including uuid of the API resource and ready status.
-
-    :meta private:
-    """
-    logw.debug(f"createAPIResource {inExposedAPI} ")
-
-    APIResource = constructAPIResourcePayload(inExposedAPI, name, segment)
-    # APIResource = constructAPIResourcePayload(inExposedAPI, segment)
-
-    apiReadyStatus = False
-    returnAPIObject = {}
-
-    try:
-        custom_objects_api = kubernetes.client.CustomObjectsApi()
-        logw.info(f"Creating ExposedAPI Custom Object {APIResource}")
-
-        apiObj = custom_objects_api.create_namespaced_custom_object(
-            group=GROUP,
-            version=VERSION,
-            namespace=namespace,
-            plural=EXPOSEDAPIS_PLURAL,
-            body=APIResource,
-        )
-        logw.debugInfo(
-            f"API Resource created {APIResource["metadata"]["name"]}", apiObj
-        )
-        returnAPIObject = {
-            "name": APIResource["metadata"]["name"],
-            "uid": apiObj["metadata"]["uid"],
-            "ready": apiReadyStatus,
-        }
-
-    except ApiException as e:
-        logw.warning(f"API Exception creating {APIResource}")
-        logw.warning(f"Exception {e}")
-
-        raise kopf.TemporaryError("Exception creating API custom resource.")
-    return returnAPIObject
-
-
-@logwrapper
-async def createDependentAPIResource(
-    logw: LogWrapper,
-    inDependentAPI,
-    namespace,
-    comp_name,
-    cr_name,
-    inHandler,
-    segment=None,
-):
-    """Helper function to create or update API Custom objects.
-
-    Args:
-        * inDependentAPI (Dict): The DependentAPI definition
-        * namespace (String): The namespace for the Component and API
-        * cr_name (String): The name of the dependent API custom resource
-        * inHandler (String): The name of the handler calling this function
-        * segment (String): The segment (coreFunction, managementFunction, or securityFunction)
-
-    Returns:
-        Dict with DependentAPI definition including uuid of the DependentAPI resource and ready status.
-
-    :meta private:
-    """
-    logw.debug(f"createDependentAPIResource {inDependentAPI} ")
-
-    DependentAPIResource = constructDependentAPIResourcePayload(
-        inDependentAPI, cr_name, segment
-    )
-
-    dependentAPIReadyStatus = False
-    returnDependentAPIObject = {}
-
-    try:
-        custom_objects_api = kubernetes.client.CustomObjectsApi()
-        logw.info(f"Creating DependentAPI Custom Object {DependentAPIResource}")
-
-        dependentAPIObj = custom_objects_api.create_namespaced_custom_object(
-            group=GROUP,
-            version=DEPENDENTAPI_VERSION,
-            namespace=namespace,
-            plural=DEPENDENTAPI_PLURAL,
-            body=DependentAPIResource,
-        )
-        logw.debugInfo(
-            f"DependentAPI Resource created {DependentAPIResource["metadata"]["name"]}",
-            dependentAPIObj,
-        )
-
-    except ApiException as e:
-        if e.status != HTTP_CONFLICT:
-            logw.warning(f"DependentAPI Exception creating {DependentAPIResource}")
-            logw.warning(f"DependentAPI Exception creating {e}")
-
-            raise kopf.TemporaryError(
-                "Exception creating DependentAPI custom resource."
-            )
-        else:
-            # Conflict = try updating existing cr
-            logw.info(f"DependentAPI already exists {DependentAPIResource}")
-            try:
-                dependentAPIObj = custom_objects_api.patch_namespaced_custom_object(
-                    group=GROUP,
-                    version=DEPENDENTAPI_VERSION,
-                    namespace=namespace,
-                    plural=DEPENDENTAPI_PLURAL,
-                    name=cr_name,
-                    body=DependentAPIResource,
-                )
-                logw.debugInfo(
-                    f"DependentAPI Resource updated {DependentAPIResource["metadata"]["name"]}",
-                    dependentAPIObj,
-                )
-
-            except ApiException as e:
-                logw.warning(f"DependentAPI Exception updating {DependentAPIResource}")
-                logw.warning(f"DependentAPI Exception updating {e}")
-                raise kopf.TemporaryError(
-                    "Exception creating DependentAPI custom resource."
-                )
-
-    returnDependentAPIObject = {
-        "name": DependentAPIResource["metadata"]["name"],
-        "uid": dependentAPIObj["metadata"]["uid"],
-        "ready": dependentAPIReadyStatus,
-        "required": is_dependentapi_required(inDependentAPI),
-    }
-    return returnDependentAPIObject
-
-
-@logwrapper
-async def createSecretsManagementResource(
-    logw: LogWrapper, inSecretsManagement, namespace, name, inHandler
-):
-    """Helper function to create or update API Custom objects.
-
-    Args:
-        * inSecretsManagement (Dict): The SecretsManagement definition
-        * namespace (String): The namespace for the Component and API
-        * name (String): The name of the API resource
-        * inHandler (String): The name of the handler calling this function
-
-    Returns:
-        Dict with SecretsManagement definition including uuid of the SecretsManagement resource and ready status.
-
-    :meta private:
-    """
-    logw.debug(f"createSecretsManagementResource {inSecretsManagement} ")
-
-    SecretsManagementResource = constructSecretsManagementResourcePayload(
-        inSecretsManagement
-    )
-
-    secretsManagementReadyStatus = False
-    returnSecretsManagementObject = {}
-
-    try:
-        custom_objects_api = kubernetes.client.CustomObjectsApi()
-        logw.info(
-            f"Creating SecretsManagement Custom Object {SecretsManagementResource}"
-        )
-
-        secretsManagementObj = custom_objects_api.create_namespaced_custom_object(
-            group=GROUP,
-            version=SECRETSMANAGEMENT_VERSION,
-            namespace=namespace,
-            plural=SECRETSMANAGEMENT_PLURAL,
-            body=SecretsManagementResource,
-        )
-        logw.debugInfo(
-            f"SecretsManagement Resource created {SecretsManagementResource["metadata"]["name"]}",
-            secretsManagementObj,
-        )
-
-        returnSecretsManagementObject = {
-            "name": SecretsManagementResource["metadata"]["name"],
-            "uid": secretsManagementObj["metadata"]["uid"],
-            "ready": secretsManagementReadyStatus,
-        }
-
-    except ApiException as e:
-        logw.warning(
-            f"SecretsManagement Exception creating {SecretsManagementResource}"
-        )
-        logw.warning(f"SecretsManagement Exception creating {e}")
-
-        raise kopf.TemporaryError(
-            "Exception creating SecretsManagement custom resource."
-        )
-    return returnSecretsManagementObject
 
 
 @logwrapper
@@ -2245,129 +1911,433 @@ def adopt_kubernetesResource(meta, spec, body, namespace, labels, name, resource
                 logw.warning(f"Exception when calling patch {resourceType}")
 
 
-# When Component status changes, update status summary
-@kopf.on.field(GROUP, VERSION, COMPONENTS_PLURAL, field="status", retries=5)
-async def summary(meta, spec, status, body, namespace, labels, name, **kwargs):
+# ------------------------------------------------- COMPONENT STATUS ------------------------------------------------- #
+#
+# The Component status holds only the overall deployment status: status.summary/status.deployment_status,
+# and the number of optional DependentAPIs that aren't ready: status.summary/status.optionalDependentAPIsPending.
+# Each child resource (ExposedAPI, IdentityConfig, SecretsManagement, DependentAPI) reports its own status,
+# and the Component operator works out both from them whenever a child or the Component
+# changes. Nothing else is copied into the Component status.
 
-    logw = LogWrapper(handler_name="summary", function_name="summary")
-    logw.set(
-        component_name=quick_get_comp_name(body),
-        resource_name=quick_get_comp_name(body),
-    )
-    logw.debugInfo("summary handler called", body)
 
-    # del unused-arguments for linting
-    del meta, spec, namespace, labels, name, kwargs
+def implementationReady(child: dict) -> bool:
+    """Readiness of an ExposedAPI, DependentAPI or SecretsManagement: status.implementation.ready is true.
 
-    coreAPIsummary = ""
-    securitySecretsManagementSummary = ""
-    managementAPIsummary = ""
-    securityAPIsummary = ""
-    developerUIsummary = ""
-    countOfCompleteAPIs = 0
-    countOfDesiredAPIs = 0
-    countOfDesiredDependentAPIs = 0
-    countOfCompleteDependentAPIs = 0
-    countOfPendingOptionalDependentAPIs = 0
-    countOfDesiredSecretsManagements = 0
-    countOfCompleteSecretsManagements = 0
-    if "coreAPIs" in status.keys():
-        countOfDesiredAPIs = countOfDesiredAPIs + len(status["coreAPIs"])
-        for api in status["coreAPIs"]:
-            if "url" in api.keys():
-                coreAPIsummary = coreAPIsummary + api["url"] + " "
-                if "developerUI" in api.keys():
-                    developerUIsummary = developerUIsummary + api["developerUI"] + " "
-                if "ready" in api.keys():
-                    if api["ready"] == True:
-                        countOfCompleteAPIs = countOfCompleteAPIs + 1
-    dependentAPIsummaries = {
-        "coreDependentAPIs": "",
-        "managementDependentAPIs": "",
-        "securityDependentAPIs": "",
+    :meta private:
+    """
+    return safe_get(False, child, "status", "implementation", "ready") is True
+
+
+def dependentAPIRequired(child: dict) -> bool:
+    """Whether a DependentAPI resource is required: spec.required is not false (issue #663).
+
+    :meta private:
+    """
+    return is_dependentapi_required(child.get("spec"))
+
+
+def identityProviderSet(child: dict) -> bool:
+    """Readiness of an IdentityConfig: the IdentityConfig operator has set status.identityConfig.identityProvider.
+
+    :meta private:
+    """
+    provider = safe_get(None, child, "status", "identityConfig", "identityProvider")
+    return bool(provider) and provider != IDENTITY_PROVIDER_NOT_SET
+
+
+def expectedExposedAPIs(spec: dict, component_name: str) -> set:
+    """The names of the ExposedAPIs that the Component spec declares, in all segments.
+
+    :meta private:
+    """
+    return {
+        build_exposedapi_name(component_name, api)
+        for segment in SEGMENTS
+        for api in normalize_apis(safe_get([], spec, segment, "exposedAPIs"), "exposed")
     }
-    for status_key in dependentAPIsummaries:
-        for depapi in status.get(status_key) or []:
-            depapi_ready = depapi.get("ready") == True
-            if depapi.get("url"):
-                dependentAPIsummaries[status_key] += depapi["url"] + " "
-            # Only required DependentAPIs gate the Complete deployment status.
-            # Optional ones (required: false) are counted separately (issue #663).
-            if is_dependentapi_required(depapi):
-                countOfDesiredDependentAPIs = countOfDesiredDependentAPIs + 1
-                if "url" in depapi.keys() and depapi_ready:
-                    countOfCompleteDependentAPIs = countOfCompleteDependentAPIs + 1
-            elif not depapi_ready:
-                countOfPendingOptionalDependentAPIs = (
-                    countOfPendingOptionalDependentAPIs + 1
-                )
-    coreDependentAPIsummary = dependentAPIsummaries["coreDependentAPIs"]
-    managementDependentAPIsummary = dependentAPIsummaries["managementDependentAPIs"]
-    securityDependentAPIsummary = dependentAPIsummaries["securityDependentAPIs"]
-    if "securitySecretsManagement" in status.keys():
-        sman = status["securitySecretsManagement"]
-        if sman != {}:
-            countOfDesiredSecretsManagements = 1
-            securitySecretsManagementSummary = "initializing"
-            if "ready" in sman:
-                if sman["ready"] == True:
-                    countOfCompleteSecretsManagements = (
-                        countOfCompleteSecretsManagements + 1
-                    )
-                    securitySecretsManagementSummary = "ready"
-    if "managementAPIs" in status.keys():
-        countOfDesiredAPIs = countOfDesiredAPIs + len(status["managementAPIs"])
-        for api in status["managementAPIs"]:
-            if "url" in api.keys():
-                managementAPIsummary = managementAPIsummary + api["url"] + " "
-                if "developerUI" in api.keys():
-                    developerUIsummary = developerUIsummary + api["developerUI"] + " "
-                if "ready" in api.keys():
-                    if api["ready"] == True:
-                        countOfCompleteAPIs = countOfCompleteAPIs + 1
-    if "securityAPIs" in status.keys():
-        countOfDesiredAPIs = countOfDesiredAPIs + len(status["securityAPIs"])
-        for api in status["securityAPIs"]:
-            if "url" in api.keys():
-                securityAPIsummary = securityAPIsummary + api["url"] + " "
-                if "developerUI" in api.keys():
-                    developerUIsummary = developerUIsummary + api["developerUI"] + " "
-                if "ready" in api.keys():
-                    if api["ready"] == True:
-                        countOfCompleteAPIs = countOfCompleteAPIs + 1
 
-    status_summary = {}
-    status_summary["coreAPIsummary"] = coreAPIsummary
-    status_summary["coreDependentAPIsummary"] = coreDependentAPIsummary
-    status_summary["managementDependentAPIsummary"] = managementDependentAPIsummary
-    status_summary["securityDependentAPIsummary"] = securityDependentAPIsummary
-    status_summary["securitySecretsManagementSummary"] = (
-        securitySecretsManagementSummary
-    )
-    status_summary["managementAPIsummary"] = managementAPIsummary
-    status_summary["securityAPIsummary"] = securityAPIsummary
-    status_summary["developerUIsummary"] = developerUIsummary
-    status_summary["optionalDependentAPIsPending"] = countOfPendingOptionalDependentAPIs
-    logw.info(
-        f"Creating summary - completed API count{str(countOfCompleteAPIs)}/{str(countOfDesiredAPIs)}"
+
+def expectedDependentAPIs(spec: dict, component_name: str) -> set:
+    """The names of the DependentAPIs that the Component spec declares, in all segments.
+
+    :meta private:
+    """
+    return {
+        build_dependentapi_name(component_name, api)
+        for segment in SEGMENTS
+        for api in normalize_apis(
+            safe_get([], spec, segment, "dependentAPIs"), "dependent"
+        )
+        if api.get("name")
+    }
+
+
+def expectedIdentityConfigs(spec: dict, component_name: str) -> set:
+    """A Component whose spec declares a canvasSystemRole has one IdentityConfig, named after the Component.
+
+    The Component operator creates it from the spec. A component that packages its IdentityConfig
+    separately in its Helm chart (ADR-0022) declares no securityFunction in its spec: its labelled
+    IdentityConfig counts instead (see belongsToComponent).
+
+    :meta private:
+    """
+    if safe_get(None, spec, "securityFunction", "canvasSystemRole"):
+        return {component_name}
+    return set()
+
+
+def expectedSecretsManagements(spec: dict, component_name: str) -> set:
+    """A Component that requests secrets management has one SecretsManagement, named after the Component.
+
+    :meta private:
+    """
+    if safe_get({}, spec, "securityFunction", "secretsManagement"):
+        return {component_name}
+    return set()
+
+
+@dataclass(frozen=True)
+class ChildType:
+    """How one type of child resource contributes to the deployment status of its Component.
+
+    Attributes:
+        * kind (String): The kind of the child resource
+        * plural (String): The plural used in the Kubernetes API
+        * version (String): The API version to read the child resource with
+        * stage (String): The deployment_status of the Component while any child of this type is not ready
+        * is_ready (Callable): Whether a child of this type is ready, from the child's own status
+        * expected_names (Callable): The names of the children of this type that the Component spec declares
+        * is_required (Callable): Whether a child of this type holds the Component at the stage until it is ready
+
+    :meta private:
+    """
+
+    kind: str
+    plural: str
+    version: str
+    stage: str
+    is_ready: Callable[[dict], bool]
+    expected_names: Callable[[dict, str], set]
+    is_required: Callable[[dict], bool] = lambda child: True
+
+
+# The deployment stages, in order. A Component is at the stage of the first child type that has a
+# required child that isn't ready, or Complete when all required children are ready. The stage names must not change:
+# the identityConfig handler is triggered by In-Progress-IDConfOp, and the Canvas portals, BDD tests
+# and Resource Inventory read them.
+CHILD_TYPES = (
+    ChildType(
+        EXPOSEDAPI_KIND,
+        EXPOSEDAPIS_PLURAL,
+        VERSION,
+        "In-Progress-CompCon",
+        implementationReady,
+        expectedExposedAPIs,
+    ),
+    ChildType(
+        IDENTITYCONFIG_KIND,
+        IDENTITYCONFIG_PLURAL,
+        IDENTITYCONFIG_VERSION,
+        "In-Progress-IDConfOp",
+        identityProviderSet,
+        expectedIdentityConfigs,
+    ),
+    ChildType(
+        SECRETSMANAGEMENT_KIND,
+        SECRETSMANAGEMENT_PLURAL,
+        SECRETSMANAGEMENT_VERSION,
+        "In-Progress-SecretMan",
+        implementationReady,
+        expectedSecretsManagements,
+    ),
+    ChildType(
+        DEPENDENTAPI_KIND,
+        DEPENDENTAPI_PLURAL,
+        DEPENDENTAPI_VERSION,
+        "In-Progress-DepApi",
+        implementationReady,
+        expectedDependentAPIs,
+        dependentAPIRequired,
+    ),
+)
+DEPLOYMENT_COMPLETE = "Complete"
+
+
+def belongsToComponent(child: dict, component: dict) -> bool:
+    """Whether a child resource belongs to a Component.
+
+    A child belongs to a Component if it has the oda.tmforum.org/componentName label with the
+    Component's name, or an owner reference to the Component. The label lets children that are
+    packaged separately in the component's Helm chart (ADR-0022) count towards its status.
+
+    :meta private:
+    """
+    child_meta = child.get("metadata") or {}
+    component_meta = component.get("metadata") or {}
+    labels = child_meta.get("labels") or {}
+    if labels.get(componentname_label) == component_meta.get("name"):
+        return True
+    return any(
+        owner.get("kind") == "Component"
+        and owner.get("uid") == component_meta.get("uid")
+        for owner in child_meta.get("ownerReferences") or []
     )
 
-    status_summary["deployment_status"] = "In-Progress-CompCon"
-    if countOfCompleteAPIs == countOfDesiredAPIs:
-        status_summary["deployment_status"] = "In-Progress-IDConfOp"
-        if ("identityConfig" in status.keys()) and (
-            status["identityConfig"]["identityProvider"] != IDENTITY_PROVIDER_NOT_SET
+
+def childrenOfComponent(component: dict, children: dict, kind: str) -> dict:
+    """The children of one kind that belong to a Component, by name (see belongsToComponent).
+
+    :meta private:
+    """
+    return {
+        child["metadata"]["name"]: child
+        for child in children.get(kind, [])
+        if belongsToComponent(child, component)
+    }
+
+
+def calculateDeploymentStatus(component: dict, children: dict) -> str:
+    """Work out the deployment status of a Component from the status of its children.
+
+    For each child type in order, the Component's children are the ones the Component spec declares
+    and the ones that belong to it (see belongsToComponent). A declared child that doesn't exist yet
+    is not ready. An optional DependentAPI (required: false) doesn't need to be ready.
+
+    Args:
+        * component (Dict): The Component resource
+        * children (Dict): For each child kind, the list of child resources of that kind in the
+          Component's namespace. Children of other Components are ignored.
+
+    Returns:
+        String: In-Progress-CompCon, In-Progress-IDConfOp, In-Progress-SecretMan, In-Progress-DepApi or Complete
+
+    :meta public:
+    """
+    component_name = component["metadata"]["name"]
+    spec = component.get("spec") or {}
+    for child_type in CHILD_TYPES:
+        found = childrenOfComponent(component, children, child_type.kind)
+        names = child_type.expected_names(spec, component_name) | found.keys()
+        if not all(
+            name in found
+            and (
+                child_type.is_ready(found[name])
+                or not child_type.is_required(found[name])
+            )
+            for name in names
         ):
-            status_summary["deployment_status"] = "In-Progress-SecretMan"
-            if countOfCompleteSecretsManagements == countOfDesiredSecretsManagements:
-                status_summary["deployment_status"] = "In-Progress-DepApi"
-                if countOfCompleteDependentAPIs == countOfDesiredDependentAPIs:
-                    status_summary["deployment_status"] = "Complete"
-    logw.info(
-        f"Creating summary - deployment status {status_summary['deployment_status']}"
+            return child_type.stage
+    return DEPLOYMENT_COMPLETE
+
+
+def countPendingOptionalDependentAPIs(component: dict, children: dict) -> int:
+    """The number of optional DependentAPIs (required: false) of a Component that aren't ready (issue #663).
+
+    They don't hold the Component at In-Progress-DepApi, so the Component status reports them separately.
+
+    :meta public:
+    """
+    dependent_apis = childrenOfComponent(component, children, DEPENDENTAPI_KIND)
+    return sum(
+        not dependentAPIRequired(child) and not implementationReady(child)
+        for child in dependent_apis.values()
     )
 
-    return status_summary
+
+def buildStatusPatch(status: dict, deployment_status: str, optional_pending: int):
+    """Build the merge patch that sets the deployment status of a Component.
+
+    The patch also removes the status fields that earlier versions cached in the Component, so a
+    Component deployed with an earlier Canvas is cleaned up the first time its status is calculated.
+
+    Args:
+        * status (Dict): The current Component status (may be None)
+        * deployment_status (String): The deployment status from calculateDeploymentStatus
+        * optional_pending (Integer): The number from countPendingOptionalDependentAPIs
+
+    Returns:
+        Dict: The merge patch, or None if the status doesn't need to change.
+
+    :meta public:
+    """
+    status = status if isinstance(status, dict) else {}
+    summary_status = status.get(SUMMARY_STATUS_KEY)
+    summary_status = summary_status if isinstance(summary_status, dict) else {}
+
+    wanted = {
+        "deployment_status": deployment_status,
+        "optionalDependentAPIsPending": optional_pending,
+    }
+    summary_patch = {key: None for key in summary_status if key not in wanted}
+    summary_patch.update(
+        {
+            key: value
+            for key, value in wanted.items()
+            if summary_status.get(key) != value
+        }
+    )
+
+    status_patch = {key: None for key in LEGACY_STATUS_KEYS if key in status}
+    if summary_patch:
+        status_patch[SUMMARY_STATUS_KEY] = summary_patch
+    return {"status": status_patch} if status_patch else None
+
+
+def listChildren(logw: LogWrapper, namespace: str) -> dict:
+    """List the child resources of every type in a namespace.
+
+    Returns:
+        Dict: For each child kind, the list of resources of that kind in the namespace.
+
+    :meta private:
+    """
+    custom_objects_api = kubernetes.client.CustomObjectsApi()
+    children = {}
+    for child_type in CHILD_TYPES:
+        try:
+            children[child_type.kind] = (
+                custom_objects_api.list_namespaced_custom_object(
+                    group=GROUP,
+                    version=child_type.version,
+                    namespace=namespace,
+                    plural=child_type.plural,
+                ).get("items", [])
+            )
+        except ApiException as e:
+            if e.status != HTTP_NOT_FOUND:
+                raise kopf.TemporaryError(
+                    f"Exception listing {child_type.plural} in {namespace}: {e}"
+                )
+            logw.debug(f"{child_type.plural} are not installed in this Canvas")
+            children[child_type.kind] = []
+    return children
+
+
+# One lock per Component, so that two child events can't patch the Component status out of order.
+_deployment_status_locks: dict = {}
+
+
+async def updateDeploymentStatus(logw: LogWrapper, namespace: str, component_name: str):
+    """Recalculate the deployment status of a Component from its children, and patch it if it changed.
+
+    Args:
+        * logw (LogWrapper): The log wrapper instance for consistent logging
+        * namespace (String): The namespace of the Component
+        * component_name (String): The name of the Component
+
+    Returns:
+        String: The deployment status, or None if the Component doesn't exist or is being deleted.
+
+    :meta public:
+    """
+    lock = _deployment_status_locks.setdefault(
+        (namespace, component_name), asyncio.Lock()
+    )
+    async with lock:
+        custom_objects_api = kubernetes.client.CustomObjectsApi()
+        try:
+            component = custom_objects_api.get_namespaced_custom_object(
+                GROUP, VERSION, namespace, COMPONENTS_PLURAL, component_name
+            )
+        except ApiException as e:
+            if e.status == HTTP_NOT_FOUND:
+                _deployment_status_locks.pop((namespace, component_name), None)
+                return None
+            raise kopf.TemporaryError(f"Exception reading component: {e}")
+        if component["metadata"].get("deletionTimestamp"):
+            return None
+
+        children = listChildren(logw, namespace)
+        deployment_status = calculateDeploymentStatus(component, children)
+        patch = buildStatusPatch(
+            component.get("status"),
+            deployment_status,
+            countPendingOptionalDependentAPIs(component, children),
+        )
+        if patch:
+            try:
+                custom_objects_api.patch_namespaced_custom_object(
+                    GROUP, VERSION, namespace, COMPONENTS_PLURAL, component_name, patch
+                )
+            except ApiException as e:
+                if e.status == HTTP_NOT_FOUND:
+                    return None
+                raise kopf.TemporaryError(f"Exception patching component status: {e}")
+            logw.info(f"Deployment status {deployment_status}")
+        return deployment_status
+
+
+def componentNameOfChild(body: dict):
+    """The name of the Component a child resource belongs to: its oda.tmforum.org/componentName label,
+    or else its owner reference to a Component.
+
+    :meta private:
+    """
+    meta = body.get("metadata") or {}
+    name = (meta.get("labels") or {}).get(componentname_label)
+    if name:
+        return name
+    for owner in meta.get("ownerReferences") or []:
+        if owner.get("kind") == "Component":
+            return owner.get("name")
+    return None
+
+
+@kopf.on.resume(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.create(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+@kopf.on.update(GROUP, VERSION, COMPONENTS_PLURAL, retries=5)
+async def deploymentStatus(body, namespace, name, **kwargs):
+    """Handler that sets the deployment status of a new or updated Component.
+
+    Registered after the handlers that create the child resources, so it runs once they have been
+    created, updated or deleted.
+
+    Args:
+        * body (Dict): The entire yaml component envelope
+        * namespace (String): The namespace for the component
+        * name (String): The name of the component
+
+    Returns:
+        None, so that kopf stores nothing more in the Component status.
+
+    :meta public:
+    """
+    logw = LogWrapper(handler_name="deploymentStatus", function_name="deploymentStatus")
+    logw.set(component_name=quick_get_comp_name(body), resource_name=name)
+    await updateDeploymentStatus(logw, namespace, name)
+    return None
+
+
+@kopf.on.event(GROUP, VERSION, EXPOSEDAPIS_PLURAL)
+@kopf.on.event(GROUP, IDENTITYCONFIG_VERSION, IDENTITYCONFIG_PLURAL)
+@kopf.on.event(GROUP, SECRETSMANAGEMENT_VERSION, SECRETSMANAGEMENT_PLURAL)
+@kopf.on.event(GROUP, DEPENDENTAPI_VERSION, DEPENDENTAPI_PLURAL)
+async def childChanged(body, namespace, name, **kwargs):
+    """Handler for any change to an ExposedAPI, IdentityConfig, SecretsManagement or DependentAPI.
+
+    Recalculates the deployment status of the Component the child belongs to. kopf.on.event stores
+    nothing on the child, so this doesn't interfere with the operator that manages the child.
+
+    Args:
+        * body (Dict): The child resource
+        * namespace (String): The namespace of the child resource
+        * name (String): The name of the child resource
+
+    Returns:
+        No return value.
+
+    :meta public:
+    """
+    component_name = componentNameOfChild(body)
+    if not component_name:
+        return
+    logw = LogWrapper(handler_name="childChanged", function_name="childChanged")
+    logw.set(component_name=component_name, resource_name=f"{body.get('kind')}/{name}")
+    try:
+        await updateDeploymentStatus(logw, namespace, component_name)
+    except kopf.TemporaryError as e:
+        # event handlers are not retried: the next change to a child or the Component tries again
+        logw.warning(f"Could not update the deployment status: {e}")
 
 
 @logwrapper

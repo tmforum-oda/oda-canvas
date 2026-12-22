@@ -113,7 +113,7 @@ kopf run --namespace=components componentOperator.py
 
 # Run the component operator tests (from source/operators/; they need no cluster)
 cd TMFOP001-Component-Management/component-management/test
-pytest componentOperatorTest_SUMMARY.py
+pytest componentOperatorTest_STATUS.py
 ```
 
 ## Dependencies

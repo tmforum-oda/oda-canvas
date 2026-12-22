@@ -1,212 +1,143 @@
-"""Unit tests for the Component status summary and optional dependent APIs (issue #663).
+"""Unit tests for optional dependent APIs (issue #663).
 
-These tests need no Kubernetes cluster: they call the summary handler and the
-normalize_apis helper directly.
+Only required DependentAPIs hold a Component at In-Progress-DepApi. The Component status reports how
+many optional ones aren't ready. These tests need no Kubernetes cluster.
 
 Run from this folder with: pytest componentOperatorTest_SUMMARY.py
 """
 
-import asyncio
-import copy
+import os
 import sys
 
-sys.path.append("..")
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from componentOperator import (  # noqa: E402
+    calculateDeploymentStatus,
+    countPendingOptionalDependentAPIs,
     is_dependentapi_required,
     normalize_apis,
-    summary,
 )
 
-BODY = {"metadata": {"labels": {"oda.tmforum.org/componentName": "test-comp"}}}
-
-# A Component status whose exposed APIs, identity config and secrets management
-# are all done, so the deployment status depends only on the dependent APIs.
-BASE_STATUS = {
-    "coreAPIs": [
-        {
-            "name": "test-comp-productcatalogmanagement",
-            "uid": "uid-exposed",
-            "url": "http://localhost/test-comp/tmf-api/productCatalogManagement/v4",
-            "ready": True,
-        }
-    ],
-    "identityConfig": {"identityProvider": "Keycloak"},
-    "securitySecretsManagement": {},
-}
+COMPONENT_NAME = "test-comp"
 
 
-def depapi(name, ready=False, url=None, required=None):
-    """Build a dependent API status entry; required=None leaves the flag out."""
-    entry = {"name": name, "uid": f"uid-{name}", "ready": ready}
-    if url is not None:
-        entry["url"] = url
+def resource(name, spec=None, status=None):
+    """A child resource of the Component."""
+    return {
+        "metadata": {
+            "name": name,
+            "labels": {"oda.tmforum.org/componentName": COMPONENT_NAME},
+        },
+        "spec": spec or {},
+        "status": status or {},
+    }
+
+
+def depapi(name, ready=False, required=None, segment="coreFunction"):
+    """Build a DependentAPI; required=None leaves the flag out."""
+    spec = {"segment": segment}
     if required is not None:
-        entry["required"] = required
-    return entry
+        spec["required"] = required
+    return resource(name, spec, {"implementation": {"ready": ready}})
 
 
-def run_summary(**dependent_apis):
-    status = copy.deepcopy(BASE_STATUS)
-    status.update(dependent_apis)
-    return asyncio.run(
-        summary(
-            meta={},
-            spec={},
-            status=status,
-            body=BODY,
-            namespace="components",
-            labels={},
-            name="test-comp",
-        )
+def run_status(*dependent_apis, exposed_api=True, identity_provider="Keycloak"):
+    """The deployment status and the number of pending optional DependentAPIs of a Component whose
+    ExposedAPI and IdentityConfig are ready, so that they depend only on its DependentAPIs.
+    """
+    component = {
+        "metadata": {"name": COMPONENT_NAME},
+        "spec": {"securityFunction": {"canvasSystemRole": "Admin"}},
+    }
+    ready = {"implementation": {"ready": True}}
+    children = {
+        "ExposedAPI": [resource("test-comp-catalog", status=ready)] * exposed_api,
+        "IdentityConfig": [
+            resource(
+                COMPONENT_NAME,
+                status={"identityConfig": {"identityProvider": identity_provider}},
+            )
+        ],
+        "DependentAPI": list(dependent_apis),
+    }
+    return (
+        calculateDeploymentStatus(component, children),
+        countPendingOptionalDependentAPIs(component, children),
     )
 
 
 def test_no_dependent_apis_is_complete():
-    result = run_summary()
-    assert result["deployment_status"] == "Complete"
-    assert result["optionalDependentAPIsPending"] == 0
+    assert run_status() == ("Complete", 0)
 
 
 def test_unresolved_optional_dependent_api_does_not_block_complete():
-    result = run_summary(
-        coreDependentAPIs=[depapi("test-comp-optionalcatalog-v4", required=False)]
-    )
-    assert result["deployment_status"] == "Complete"
-    assert result["optionalDependentAPIsPending"] == 1
+    api = depapi("test-comp-optionalcatalog-v4", required=False)
+    assert run_status(api) == ("Complete", 1)
 
 
 def test_unresolved_required_dependent_api_blocks_complete():
-    result = run_summary(
-        coreDependentAPIs=[depapi("test-comp-catalog-v4", required=True)]
-    )
-    assert result["deployment_status"] == "In-Progress-DepApi"
-    assert result["optionalDependentAPIsPending"] == 0
+    api = depapi("test-comp-catalog-v4", required=True)
+    assert run_status(api) == ("In-Progress-DepApi", 0)
 
 
 def test_missing_required_flag_defaults_to_required():
-    result = run_summary(coreDependentAPIs=[depapi("test-comp-catalog-v4")])
-    assert result["deployment_status"] == "In-Progress-DepApi"
-    assert result["optionalDependentAPIsPending"] == 0
+    assert run_status(depapi("test-comp-catalog-v4")) == ("In-Progress-DepApi", 0)
 
 
 def test_ready_optional_does_not_stand_in_for_unready_required():
-    result = run_summary(
-        coreDependentAPIs=[
-            depapi("test-comp-catalog-v4", required=True),
-            depapi(
-                "test-comp-optionalcatalog-v4",
-                ready=True,
-                url="http://localhost/other/tmf-api/productCatalogManagement/v4",
-                required=False,
-            ),
-        ]
-    )
-    assert result["deployment_status"] == "In-Progress-DepApi"
-    assert result["optionalDependentAPIsPending"] == 0
+    assert run_status(
+        depapi("test-comp-catalog-v4", required=True),
+        depapi("test-comp-optionalcatalog-v4", ready=True, required=False),
+    ) == ("In-Progress-DepApi", 0)
 
 
 def test_ready_optional_with_ready_required_is_complete():
-    result = run_summary(
-        coreDependentAPIs=[
-            depapi("test-comp-catalog-v4", ready=True, url="http://a/", required=True),
-            depapi(
-                "test-comp-optionalcatalog-v4",
-                ready=True,
-                url="http://b/",
-                required=False,
-            ),
-        ]
-    )
-    assert result["deployment_status"] == "Complete"
-    assert result["optionalDependentAPIsPending"] == 0
-    assert result["coreDependentAPIsummary"] == "http://a/ http://b/ "
+    assert run_status(
+        depapi("test-comp-catalog-v4", ready=True, required=True),
+        depapi("test-comp-optionalcatalog-v4", ready=True, required=False),
+    ) == ("Complete", 0)
 
 
 def test_all_segments_count_required_and_optional():
-    result = run_summary(
-        coreDependentAPIs=[
-            depapi("test-comp-catalog-v4", ready=True, url="http://core/"),
-            depapi("test-comp-optional-core-v4", required=False),
-        ],
-        managementDependentAPIs=[
-            depapi("test-comp-optional-mgmt-v4", required=False),
-        ],
-        securityDependentAPIs=[
-            depapi(
-                "test-comp-permissions-v4",
-                ready=True,
-                url="http://sec/",
-                required=True,
-            ),
-            depapi("test-comp-optional-sec-v4", required=False),
-        ],
-    )
-    assert result["deployment_status"] == "Complete"
-    assert result["optionalDependentAPIsPending"] == 3
-    assert result["coreDependentAPIsummary"] == "http://core/ "
-    assert result["managementDependentAPIsummary"] == ""
-    assert result["securityDependentAPIsummary"] == "http://sec/ "
+    management, security = "managementFunction", "securityFunction"
+    assert run_status(
+        depapi("test-comp-catalog-v4", ready=True),
+        depapi("test-comp-optional-core-v4", required=False),
+        depapi("test-comp-optional-mgmt-v4", required=False, segment=management),
+        depapi("test-comp-permissions-v4", True, required=True, segment=security),
+        depapi("test-comp-optional-sec-v4", required=False, segment=security),
+    ) == ("Complete", 3)
 
 
 def test_unresolved_required_in_management_segment_blocks_complete():
-    result = run_summary(
-        coreDependentAPIs=[depapi("test-comp-optional-core-v4", required=False)],
-        managementDependentAPIs=[depapi("test-comp-mgmt-v4")],
-    )
-    assert result["deployment_status"] == "In-Progress-DepApi"
-    assert result["optionalDependentAPIsPending"] == 1
+    assert run_status(
+        depapi("test-comp-optional-core-v4", required=False),
+        depapi("test-comp-mgmt-v4", segment="managementFunction"),
+    ) == ("In-Progress-DepApi", 1)
 
 
-# A component-only Component, like the UC007-F003 test charts: no exposed APIs in
-# any segment and no partyrole or userrolesandpermissions API, so identity config
-# is done as soon as the Keycloak client exists.
-COMPONENT_ONLY_STATUS = {
-    "coreAPIs": [],
-    "managementAPIs": [],
-    "securityAPIs": [],
-    "identityConfig": {"identityProvider": "Keycloak", "listenerRegistered": False},
-    "securitySecretsManagement": {},
-}
+def test_optional_dependent_api_of_another_component_is_not_counted():
+    other = depapi("other-optionalcatalog-v4", required=False)
+    other["metadata"]["labels"]["oda.tmforum.org/componentName"] = "other"
+    assert run_status(other) == ("Complete", 0)
 
 
-def run_component_only_summary(**dependent_apis):
-    status = copy.deepcopy(COMPONENT_ONLY_STATUS)
-    status.update(dependent_apis)
-    return asyncio.run(
-        summary(
-            meta={},
-            spec={},
-            status=status,
-            body=BODY,
-            namespace="components",
-            labels={},
-            name="test-comp",
-        )
-    )
+# A component-only Component, like the UC007-F003 test charts: no exposed APIs.
 
 
 def test_component_only_with_unresolved_optional_dependent_api_is_complete():
-    result = run_component_only_summary(
-        coreDependentAPIs=[depapi("opt-optionalresourcecatalog-v4", required=False)]
-    )
-    assert result["deployment_status"] == "Complete"
-    assert result["optionalDependentAPIsPending"] == 1
+    api = depapi("opt-optionalresourcecatalog-v4", required=False)
+    assert run_status(api, exposed_api=False) == ("Complete", 1)
 
 
 def test_component_only_with_unresolved_required_dependent_api_waits():
-    result = run_component_only_summary(
-        coreDependentAPIs=[depapi("req-unresolvedresourcecatalog-v4")]
-    )
-    assert result["deployment_status"] == "In-Progress-DepApi"
-    assert result["optionalDependentAPIsPending"] == 0
+    api = depapi("req-unresolvedresourcecatalog-v4")
+    assert run_status(api, exposed_api=False) == ("In-Progress-DepApi", 0)
 
 
 def test_component_only_waits_for_identity_config():
-    result = run_component_only_summary(
-        identityConfig={"identityProvider": "Not set"},
-        coreDependentAPIs=[depapi("opt-optionalresourcecatalog-v4", required=False)],
-    )
-    assert result["deployment_status"] != "Complete"
+    api = depapi("opt-optionalresourcecatalog-v4", required=False)
+    status, _ = run_status(api, exposed_api=False, identity_provider="Not set")
+    assert status == "In-Progress-IDConfOp"
 
 
 def test_is_dependentapi_required_defaults():
