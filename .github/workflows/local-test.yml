@@ -36,12 +36,13 @@ jobs:
           sudo mv ./kind /usr/local/bin/kind
         fi
         
-        # Install Helm
-        if ! command -v helm &> /dev/null; then
-          curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3
-          chmod 700 get_helm.sh
-          ./get_helm.sh --version v3.15.4
-        fi
+        # Install Helm. ubuntu-latest has Helm 4 preinstalled, so always install
+        # the pinned version. Keep it the same in the BDD test action and the
+        # chart release workflow
+        curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/v3.22.2/scripts/get-helm-3
+        chmod 700 get_helm.sh
+        ./get_helm.sh --version v3.22.2
+        helm version
         
     - name: Create kind cluster
       run: |

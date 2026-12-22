@@ -14,8 +14,13 @@ from utils import safe_get
 
 
 class ServiceInventoryAPI:
-    def __init__(self, endpoint):
+    def __init__(self, endpoint, timeout=None):
+        """
+        timeout: seconds to wait for each request to the Service Inventory,
+        passed to requests. None waits without limit.
+        """
         self.endpoint = endpoint
+        self.timeout = timeout
         template_dir = os.path.join(
             os.path.dirname(os.path.realpath(__file__)), "templates"
         )
@@ -52,7 +57,9 @@ class ServiceInventoryAPI:
 
         url = f"{self.endpoint}/service"
         header = {"accept": "application/json", "Content-Type": "application/json"}
-        response = requests.post(url, json=payload_dict, headers=header)
+        response = requests.post(
+            url, json=payload_dict, headers=header, timeout=self.timeout
+        )
         if response.status_code != 201:
             raise ValueError(
                 f"Unexpected http status code {response.status_code} - {response.content.decode()}"
@@ -79,7 +86,7 @@ class ServiceInventoryAPI:
         elif dependency_name:
             params["serviceCharacteristic.value"] = dependency_name
         response = requests.get(
-            url, headers=header, params=params
+            url, headers=header, params=params, timeout=self.timeout
         )  # , auth=HTTPBasicAuth(be_auth_user, be_auth_pw))
         if response.status_code != 200:
             raise ValueError(f"Unexpected http status code {response.status_code}")
@@ -108,7 +115,7 @@ class ServiceInventoryAPI:
         # TODO[FH]: check format of id
         url = f"{self.endpoint}/service/{id}"
         header = {"accept": "application/json"}
-        response = requests.get(url, headers=header)
+        response = requests.get(url, headers=header, timeout=self.timeout)
         if response.status_code != 200:
             raise ValueError(f"Unexpected http status code {response.status_code}")
         svc = json.loads(response.content)
@@ -141,7 +148,9 @@ class ServiceInventoryAPI:
 
         url = f"{self.endpoint}/service/{id}"
         header = {"accept": "application/json", "Content-Type": "application/json"}
-        response = requests.patch(url, headers=header, json=payload_dict)
+        response = requests.patch(
+            url, headers=header, json=payload_dict, timeout=self.timeout
+        )
         if response.status_code != 200:
             raise ValueError(
                 f"Unexpected http status code {response.status_code} - {response.content.decode()}"
@@ -159,7 +168,7 @@ class ServiceInventoryAPI:
         # TODO[FH]: check format of id
         url = f"{self.endpoint}/service/{id}"
         header = {"accept": "*/*"}
-        response = requests.delete(url, headers=header)
+        response = requests.delete(url, headers=header, timeout=self.timeout)
         if response.status_code == 204:
             return True
         if ignore_not_found:
