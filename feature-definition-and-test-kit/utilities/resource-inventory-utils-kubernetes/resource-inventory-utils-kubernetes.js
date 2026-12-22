@@ -455,6 +455,24 @@ const resourceInventoryUtils = {
   },
 
   /**
+   * Function that scales the Deployment that runs the pods of a Service
+   * @param    {String} inServiceName     Name of the Service
+   * @param    {String} inNamespace       Namespace where the component instance is running
+   * @param    {Number} inReplicas        The new number of replicas
+   */
+  scaleServiceDeployment: async function (inServiceName, inNamespace, inReplicas) {
+    const k8sAppsApi = kc.makeApiClient(k8s.AppsV1Api)
+    const service = await kc.makeApiClient(k8s.CoreV1Api).readNamespacedService(inServiceName, inNamespace)
+    const selector = Object.entries(service.body.spec.selector)
+    const deployments = (await k8sAppsApi.listNamespacedDeployment(inNamespace)).body.items
+      .filter(deployment => selector.every(([label, value]) => deployment.spec.template.metadata.labels?.[label] === value))
+    assert.equal(deployments.length, 1, `The '${inServiceName}' Service should select the pods of one Deployment, but it selects ${deployments.length}`)
+    const options = { headers: { 'Content-Type': 'application/merge-patch+json' } }
+    await k8sAppsApi.patchNamespacedDeploymentScale(deployments[0].metadata.name, inNamespace,
+      { spec: { replicas: inReplicas } }, undefined, undefined, undefined, undefined, options)
+  },
+
+  /**
    * Function that deletes a Component resource, with Kubernetes' default (background) cascading
    * @param    {String} inComponentName   Name of the component instance
    * @param    {String} inNamespace       Namespace where the component instance is running

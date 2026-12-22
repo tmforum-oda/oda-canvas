@@ -29,7 +29,7 @@ The sequence diagram above includes *Listen for updates to the external URL/IP A
 
 For the Istio Virtual service, the URL/IP address is determined form the Istio `gateway` resource. The API Operator includes lookup to get the external URL/IP address from the status of the `gateway` resource. If you used a different API Gatway or Service Mesh combination, you may need to lookup the external address using different resources or using APIs on the API Gatway itself. 
 
-For the readiness status of the API, the API Operator listens for update to `EndPointSlice` resources. The `EndPointSlice` resource is created by kubernetes when a service is deployed. The `EndPointSlice` resource tracks the readiness of all the pods that are part of the service. The API Operator listens for updates to the `EndPointSlice` resource and updates the status of the API resource accordingly.
+For the readiness status of the API, the API Operator listens for update to `EndPointSlice` resources. The `EndPointSlice` resource is created by kubernetes when a service is deployed. The `EndPointSlice` resource tracks the readiness of all the pods that are part of the service. The API Operator listens for updates to the `EndPointSlice` resource and updates the status of the API resource accordingly: `implementation.ready` is `true` while at least one pod is ready, and goes back to `false` when there is none left, or when the service is deleted. When the operator starts, it checks every API, for changes that it missed. The operators for Kong and APISIX work the same way.
 
 
 ## optional configuration for DataDog or different Prometheus implementations
