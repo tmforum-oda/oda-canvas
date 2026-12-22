@@ -1,0 +1,45 @@
+apiVersion: oda.tmforum.org/v1
+kind: Component
+metadata:
+  name: {{.Release.Name}}-dependentapitest
+  labels:
+    oda.tmforum.org/componentName: {{.Release.Name}}-dependentapitest
+spec:
+  componentMetadata:
+    id: BDD001
+    name: dependentapitest
+    functionalBlock: CoreCommerce
+    publicationDate: 2026-12-18T00:00:00.000Z
+    status: specified
+    version: "1.0.0"
+    description: "BDD test component that only has dependent APIs, one in each segment."
+    maintainers:
+    - name: Lester Thomas
+      email: lester.thomas@vodafone.com
+    owners:
+    - name: Lester Thomas
+      email: lester.thomas@vodafone.com
+  coreFunction:
+    exposedAPIs: []
+    dependentAPIs:
+    - name: downstreamproductcatalog
+      apiType: openapi
+      id: TMF620
+      specification:
+      - url: https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json
+  managementFunction:
+    exposedAPIs: []
+    dependentAPIs:
+    - name: managementroles
+      apiType: openapi
+      id: TMF672
+      specification:
+      - url: https://raw.githubusercontent.com/tmforum-oda/reference-example-components/master/source/ProductCatalog/permissionSpecificationSetMicroservice/implementation/api/TMF672-Roles_And_Permissions-v5.0.0.oas.yaml
+  securityFunction:
+    exposedAPIs: []
+    dependentAPIs:
+    - name: securityroles
+      apiType: openapi
+      id: TMF672
+      specification:
+      - url: https://raw.githubusercontent.com/tmforum-oda/reference-example-components/master/source/ProductCatalog/permissionSpecificationSetMicroservice/implementation/api/TMF672-Roles_And_Permissions-v5.0.0.oas.yaml

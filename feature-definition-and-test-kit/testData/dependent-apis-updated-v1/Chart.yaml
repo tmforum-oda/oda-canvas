@@ -1,0 +1,10 @@
+apiVersion: v2
+name: dependentapitest
+description: BDD test chart - dependent-apis-v1 with an updated TMF620 specification URL for its core DependentAPI
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+# BDD test chart dependent-apis-updated-v1, used by
+# feature-definition-and-test-kit/features/UC007-F006-Dependent-APIs-Update-Dependent-API.feature.
+# It is dependent-apis-v1 with TMF620 v4.0.1 instead of v4.0.0, which productcatalog-updated-v1 provides.
+# The major version stays the same, so the DependentAPI is updated and not replaced by another one.

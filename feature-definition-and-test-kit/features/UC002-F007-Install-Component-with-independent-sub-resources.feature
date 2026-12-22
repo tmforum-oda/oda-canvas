@@ -18,7 +18,8 @@ Feature: UC002-F007 Install a component with its sub-resources packaged as separ
         # the CI cluster doesn't have enough CPU for all of them at the same time
         Given the release 'poc' is not installed
         And the 'poc' release has finished uninstalling
-        # The downstream product catalog that the component's DependentAPI connects to
+        # The downstream product catalog that the component's DependentAPI connects to: a component
+        # never connects to its own ExposedAPIs
         And I install the 'productcatalog-v1' package as release 'd-cat'
         And the 'd-cat-productcatalogmanagement' component has a deployment status of 'Complete'
         And the release 'ind' is not installed
@@ -39,6 +40,7 @@ Feature: UC002-F007 Install a component with its sub-resources packaged as separ
     Scenario: Configure the separately packaged DependentAPI
         Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'
         Then I should see the 'downstreamproductcatalog' DependentAPI resource on the 'ind-productcatalogmanagement' component with a ready status
+        And the 'downstreamproductcatalog' DependentAPI resource on the 'ind-productcatalogmanagement' component should be connected to another component
 
     Scenario: Configure the separately packaged IdentityConfig in the identity platform
         Given the 'ind-productcatalogmanagement' component has a deployment status of 'Complete'

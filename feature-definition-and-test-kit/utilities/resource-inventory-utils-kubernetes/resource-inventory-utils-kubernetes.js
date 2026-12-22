@@ -444,6 +444,17 @@ const resourceInventoryUtils = {
   },
 
   /**
+   * Function that returns all the ExposedAPI resources in a namespace
+   * @param    {String} inNamespace   Namespace to list
+   * @return   {Object[]}             The ExposedAPI resources, empty when there are none
+   */
+  getExposedAPIResources: async function (inNamespace) {
+    const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
+    const resp = await k8sCustomApi.listNamespacedCustomObject(GROUP, VERSION, inNamespace, EXPOSED_APIS_PLURAL)
+    return resp?.body?.items || []
+  },
+
+  /**
    * Function that deletes a Component resource, with Kubernetes' default (background) cascading
    * @param    {String} inComponentName   Name of the component instance
    * @param    {String} inNamespace       Namespace where the component instance is running

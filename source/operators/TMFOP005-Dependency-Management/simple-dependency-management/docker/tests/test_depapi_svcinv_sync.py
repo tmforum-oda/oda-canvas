@@ -327,3 +327,98 @@ def test_service_inventory_client_default_timeout_is_unchanged():
         m.delete("http://info.test/service/1", status_code=204)
         ServiceInventoryAPI("http://info.test").delete_service("1")
         assert m.request_history[0].timeout is None
+
+
+# A DependentAPI that is connected, but whose registration failed or whose entry can't be deleted
+
+SPEC_CHANGE = (("change", ("spec", "specification", "url"), "old", "new"),)
+CONNECTED_STATUS = {
+    "depapiStatus": {"url": URL, "svcInvSync": "ok", "svcInvID": SVC_ID},
+    "implementation": {"ready": True},
+}
+
+
+def update(status, found, diff=()):
+    """Run the create/update handler. Found is the url of the provider that it finds, or None."""
+    with mock.patch.object(op, "get_depapi_url", return_value=found) as search:
+        asyncio.run(
+            op.dependentApiCreate(
+                meta={},
+                spec={},
+                status=status,
+                body=depapi(status),
+                namespace=NAMESPACE,
+                labels={},
+                name=NAME,
+                diff=diff,
+            )
+        )
+    return search
+
+
+def test_failed_registration_is_repeated_without_a_new_search(k8s, svc_inv):
+    search = update(FAILED_STATUS, "another-url")
+
+    search.assert_not_called()
+    [patch] = patches(k8s)
+    assert patch["status"]["depapiStatus"]["url"] == URL
+    assert patch["status"]["implementation"] == {"ready": True}
+
+
+def test_failed_registration_becomes_ready_when_canvas_info_is_disabled(
+    k8s, svc_inv, canvas_info_disabled
+):
+    update(FAILED_STATUS, None)
+
+    [patch] = patches(k8s)
+    assert patch["status"]["depapiStatus"]["svcInvSync"] == "disabled"
+    assert patch["status"]["implementation"] == {"ready": True}
+
+
+def test_failed_registration_is_dropped_when_the_specification_changes(k8s, svc_inv):
+    """Otherwise the timer would register the provider of the old specification."""
+    update(FAILED_STATUS, None, SPEC_CHANGE)
+
+    [patch] = patches(k8s)
+    assert patch == {
+        "status": {"depapiStatus": None, "implementation": {"ready": False}}
+    }
+
+
+def test_disconnects_while_canvas_info_is_down_and_keeps_the_entry_id(k8s, svc_inv):
+    svc_inv.delete_service.side_effect = requests.exceptions.ConnectionError("down")
+
+    with pytest.raises(op.kopf.TemporaryError, match=SVC_ID):
+        update(CONNECTED_STATUS, None, SPEC_CHANGE)
+
+    [patch] = patches(k8s)
+    assert patch["status"]["implementation"] == {"ready": False}
+    # svcInvID isn't in the merge patch, so it stays
+    assert patch["status"]["depapiStatus"] == {
+        "url": None,
+        "svcInvSync": None,
+        "svcInvSyncMessage": None,
+    }
+
+
+ENTRY_LEFT = {"depapiStatus": {"svcInvID": SVC_ID}, "implementation": {"ready": False}}
+
+
+def test_entry_that_was_left_is_deleted_by_the_retry(k8s, svc_inv):
+    update(ENTRY_LEFT, None)
+
+    svc_inv.delete_service.assert_called_once_with(SVC_ID, ignore_not_found=True)
+    [patch] = patches(k8s)
+    assert patch["status"]["depapiStatus"] is None
+
+
+def test_entry_that_was_left_is_used_again_by_a_new_provider(k8s, svc_inv):
+    svc_inv.list_services.return_value = [{"id": SVC_ID}]
+    svc_inv.update_service.return_value = {"id": SVC_ID}
+
+    update(ENTRY_LEFT, URL)
+
+    svc_inv.delete_service.assert_not_called()
+    [patch] = patches(k8s)
+    assert patch["status"]["depapiStatus"]["svcInvID"] == SVC_ID
+    assert patch["status"]["implementation"] == {"ready": True}

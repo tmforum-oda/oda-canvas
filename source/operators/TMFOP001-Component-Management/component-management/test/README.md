@@ -52,7 +52,7 @@ The sections of the test file follow this order:
 | Status patch, `updateDeploymentStatus` | The Component is patched only when its status changes, and old copies of child status are removed |
 | Spec changes | Resources removed from the Component spec are deleted, and an unchanged spec deletes nothing |
 | Secrets management | The SecretsManagement resource is created and deleted with its entry in the Component spec |
-| Reinstalling a component | Children left over from an earlier Component with the same name are waited for, not reused. |
+| Reinstalling a component | Children left over from an earlier Component with the same name are waited for, not reused. DependentAPI updates are here too |
 | Sub-resources packaged separately | Components whose ExposedAPIs, IdentityConfig and so on are separate files in the Helm chart |
 | Adopting sub-resources | Separately packaged sub-resources get the Component as an owner, once |
 | Deleting a Component | The status is `Deleting`, and the Component stays until all its children are gone |
