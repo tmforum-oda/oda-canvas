@@ -15,7 +15,7 @@ RUN apt-get update \
         arm64) HELM_ARCH="arm64" ;; \
         *) echo "Unsupported architecture: ${ARCH}" && exit 1 ;; \
       esac \
-    && curl -fsSL "https://get.helm.sh/helm-v3.15.4-linux-${HELM_ARCH}.tar.gz" -o /tmp/helm.tgz \
+    && curl -fsSL "https://get.helm.sh/helm-v3.22.2-linux-${HELM_ARCH}.tar.gz" -o /tmp/helm.tgz \
     && tar -xzf /tmp/helm.tgz -C /tmp \
     && mv "/tmp/linux-${HELM_ARCH}/helm" /usr/local/bin/helm \
     && chmod +x /usr/local/bin/helm \
