@@ -140,6 +140,6 @@ With an empty `canvasInfoEndpoint`, the operator marks each resolved DependentAP
 
 Deleting a component never waits for the canvas info service. If the service can't be reached, the operator logs the id of the Service Inventory entry it couldn't delete, and the DependentAPI is removed.
 
-Disconnecting a dependent API doesn't wait either: it loses its url and isn't ready, whether or not the service can be reached. It keeps the id of its Service Inventory entry in `svcInvID` until the operator has deleted the entry, which it tries again until it succeeds. If another component provides the API before that, the operator updates the same entry with the new url.
+Disconnecting a dependent API doesn't wait either: it loses its url and isn't ready, whether or not the service can be reached. It keeps the id of its Service Inventory entry in `svcInvID` until the operator has deleted the entry. The operator tries that five times, a minute apart, and again when it restarts or the DependentAPI changes. Until then, the entry still has the old url. If another component provides the API first, the operator updates the same entry with the new url.
 
 The [UC007-F004 Canvas Info Service Availability](../feature-definition-and-test-kit/features/UC007-F004-Dependent-APIs-Canvas-Info-Availability.feature) BDD feature tests this behaviour.
