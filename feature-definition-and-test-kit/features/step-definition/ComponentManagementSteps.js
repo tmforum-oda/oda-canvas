@@ -633,7 +633,7 @@ Before(async function (scenario) {
  * Optionally Uninstall the package associated with the release name and namespace.
  * Optionally Log the Canvas controller
  */
-After(async function (scenario) {
+After({timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (scenario) {
   
   if (CLEANUP_PACKAGE) {
     await packageManagerUtils.uninstallPackage(  global.currentReleaseName, NAMESPACE)   
