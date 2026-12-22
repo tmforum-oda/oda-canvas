@@ -16,7 +16,8 @@ type: application
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
 
-version: 1.2.7-lt4
+version: 1.2.7-lt5
+# version: 1.2.7-lt5 - issue 740 - dependentapi-simple-operator and dependency-management-keycloak-authz 2.2.0 - a DependentAPI disconnects when its ExposedAPI goes away
 # version: 1.2.7-lt4 - issue 739 - api-operator-istio, kong-gateway and apisix-gateway 2.1.0 - an ExposedAPI goes back to not ready when its implementation stops
 # version: 1.2.7-lt3 - issues 733, 734 - component-operator 2.2.0, dependentapi-simple-operator 2.1.0 and dependency-management-keycloak-authz 2.1.0 - a DependentAPI connects to other components only, as soon as a provider is ready, and follows changes of its specification
 # version: 1.2.7-lt2 - issue 725 - component-operator 2.1.0 and identityconfig-operator-keycloak 2.0.1 - sub-resources can be packaged separately in the component chart, and a deleted Component stays until its sub-resources are deleted
@@ -120,11 +121,11 @@ dependencies:
     repository: 'file://../api-operator-istio'
     condition: api-operator-istio.enabled
   - name: dependentapi-simple-operator
-    version: "2.1.0"
+    version: "2.2.0"
     repository: 'file://../dependentapi-simple-operator'
     condition: dependentapi-simple-operator.enabled
   - name: dependency-management-keycloak-authz
-    version: "2.1.0"
+    version: "2.2.0"
     repository: 'file://../dependency-management-keycloak-authz'
     condition: dependency-management-keycloak-authz.enabled
   - name: secretsmanagement-operator

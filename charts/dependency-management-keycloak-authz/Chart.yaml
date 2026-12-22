@@ -8,7 +8,8 @@ description: >
 type: application
 
 # Increment this version each time the chart or its templates change.
-version: 2.1.0
+version: 2.2.0
+# version: 2.2.0 - issue 740 - a DependentAPI disconnects when its ExposedAPI is removed or isn't ready any more
 # version: 2.1.0 - issue 725 - a DependentAPI never connects to an ExposedAPI of its own component
 # version: 2.0.0 - issue 725 - DependentAPI status is no longer copied into the parent Component. Needs version 2 of the component operator
 # version: 0.2.2 - issue 656 - add oda.tmforum.org operator labels so Canvas Portal v2 discovers the operator

@@ -54,10 +54,19 @@ def depapi(status=None):
     return body
 
 
+# the ExposedAPI that the DependentAPI is connected to
+PROVIDER = {
+    "metadata": {"name": "provider", "namespace": NAMESPACE},
+    "spec": {"apiType": "openapi", "specification": depapi()["spec"]["specification"]},
+    "status": {"implementation": {"ready": True}, "apiStatus": {"url": URL}},
+}
+
+
 @pytest.fixture
 def k8s():
     api = mock.MagicMock()
     api.get_namespaced_custom_object.return_value = depapi()
+    api.list_cluster_custom_object.return_value = {"items": [PROVIDER]}
     with mock.patch.object(op.kubernetes.client, "CustomObjectsApi", return_value=api):
         yield api
 
@@ -421,4 +430,26 @@ def test_entry_that_was_left_is_used_again_by_a_new_provider(k8s, svc_inv):
     svc_inv.delete_service.assert_not_called()
     [patch] = patches(k8s)
     assert patch["status"]["depapiStatus"]["svcInvID"] == SVC_ID
+    assert patch["status"]["implementation"] == {"ready": True}
+
+
+def test_failed_registration_is_dropped_when_its_provider_goes_away(k8s, svc_inv):
+    """Otherwise the timer would register a url that doesn't work."""
+    k8s.list_cluster_custom_object.return_value = {"items": []}
+
+    update(FAILED_STATUS, None)
+
+    [patch] = patches(k8s)
+    assert patch == {
+        "status": {"depapiStatus": None, "implementation": {"ready": False}}
+    }
+
+
+def test_failed_registration_moves_to_another_provider(k8s, svc_inv):
+    k8s.list_cluster_custom_object.return_value = {"items": []}
+
+    update(FAILED_STATUS, "another-url")
+
+    [patch] = patches(k8s)
+    assert patch["status"]["depapiStatus"]["url"] == "another-url"
     assert patch["status"]["implementation"] == {"ready": True}
