@@ -45,7 +45,7 @@ The automated tests run on every pull request with these versions:
 | ---------- | ----------------------- |
 | Kubernetes | 1.35.8 (on kind 0.33.0) |
 | Istio      | 1.32.1                  |
-| Helm       | 3.18.4                  |
+| Helm       | 3.22.2                  |
 
 Istio 1.32 supports Kubernetes 1.33 to 1.37 ([Istio's support table](https://istio.io/latest/docs/releases/supported-releases/)), so the Istio steps below need Kubernetes 1.33 or later.
 
