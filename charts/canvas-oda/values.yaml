@@ -223,6 +223,10 @@ dependentapi-simple-operator:
   loglevel: '20'
   # comment out 'componentRegistryUrl' if ComponentRegistry is not used
   componentRegistryUrl: http://canvas-compreg.canvas.svc.cluster.local
+  # Canvas info service (TMF638 Service Inventory) where resolved dependencies are registered.
+  # Set to "" when canvas-info-service.enabled is false: resolved DependentAPIs then become
+  # ready without a Service Inventory entry.
+  canvasInfoEndpoint: http://info.canvas.svc.cluster.local
   
 
 dependency-management-keycloak-authz:
@@ -608,6 +612,8 @@ api-operator-apisix:
 
 
 canvas-info-service:
+  # When you set this to false, also set dependentapi-simple-operator.canvasInfoEndpoint to "",
+  # otherwise resolved DependentAPIs wait for a Service Inventory that isn't installed.
   enabled: true
   image: tmforumodacanvas/tmf638-service-inventory-api
   version: 1.0.1
