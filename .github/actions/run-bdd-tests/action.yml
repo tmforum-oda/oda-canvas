@@ -61,9 +61,9 @@ runs:
     - name: Install Helm
       shell: bash
       run: |
-        curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/v3.18.4/scripts/get-helm-3
+        curl -fsSL -o get_helm.sh https://raw.githubusercontent.com/helm/helm/v3.22.2/scripts/get-helm-3
         chmod 700 get_helm.sh
-        ./get_helm.sh --version v3.18.4
+        ./get_helm.sh --version v3.22.2
         kubectl get ns
 
     - name: Install helm-git

@@ -477,10 +477,14 @@ def annotated_by_event(
 
 
 def test_event_triggers_only_the_waiting_dependent_apis(monkeypatch):
+    # connected, but not ready: its registration in the Service Inventory failed
+    not_registered = dependent_api("not-registered", ready=False)
+    not_registered["status"]["depapiStatus"] = {"url": "url-of-d"}
     depapis = [
         dependent_api("waiting"),
         dependent_api("not-ready", ready=False),
         dependent_api("connected", ready=True),
+        not_registered,
         dependent_api("other-spec", spec_url="https://example.com/TMF637.json"),
         dependent_api("own-component", component="pc-catalog-b"),
         dependent_api("deleting", deletionTimestamp="2026-12-18T09:00:00Z"),
@@ -491,14 +495,14 @@ def test_event_triggers_only_the_waiting_dependent_apis(monkeypatch):
 @pytest.mark.parametrize(
     "exp_api,event_type,expected",
     [
-        (exposed_api("c", ready=False), "MODIFIED", ["connected"]),
-        (exposed_api("c", ready=False), None, ["connected"]),
+        (exposed_api("c", ready=False), "MODIFIED", ["connected", "not-registered"]),
+        (exposed_api("c", ready=False), None, ["connected", "not-registered"]),
         (
             exposed_api("c", deletionTimestamp="2026-12-18T09:00:00Z"),
             "MODIFIED",
-            ["connected"],
+            ["connected", "not-registered"],
         ),
-        (exposed_api("c"), "DELETED", ["connected"]),
+        (exposed_api("c"), "DELETED", ["connected", "not-registered"]),
         # no url: it was never connected to anything
         (exposed_api("c", url=False), "MODIFIED", []),
     ],
@@ -509,7 +513,15 @@ def test_event_of_an_exposed_api_that_is_not_available(
     """Triggers only the DependentAPIs that are connected to it."""
     to_another = connected_to("d")
     to_another["metadata"]["name"] = "connected-to-another"
-    depapis = [dependent_api("waiting"), to_another, connected_to("c")]
+    not_registered = connected_to("c")
+    not_registered["metadata"]["name"] = "not-registered"
+    not_registered["status"]["implementation"]["ready"] = False
+    depapis = [
+        dependent_api("waiting"),
+        to_another,
+        connected_to("c"),
+        not_registered,
+    ]
     assert (
         annotated_by_event(
             monkeypatch,

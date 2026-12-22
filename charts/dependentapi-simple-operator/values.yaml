@@ -4,6 +4,11 @@ prereleaseSuffix:
 imagePullPolicy: IfNotPresent
 loglevel: '20'
 componentRegistryUrl: http://canvas-compreg.canvas.svc.cluster.local
+# Address of the canvas info service (TMF638 Service Inventory), where resolved dependencies
+# are registered for the components to look up. Set it to an empty string when the canvas info
+# service is not installed (canvas-info-service.enabled: false in the canvas-oda chart): the
+# operator then marks a resolved DependentAPI ready without registering it.
+canvasInfoEndpoint: http://info.canvas.svc.cluster.local
 
 # oauth2:
 #   tokenSecretName: dependentapi-operator-oidc-secret

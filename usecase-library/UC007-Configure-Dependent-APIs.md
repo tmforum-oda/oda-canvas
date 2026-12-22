@@ -113,3 +113,32 @@ The `required` flag is optional and defaults to `true`, so a dependent API witho
 The component must handle a missing optional dependency. When the Service Inventory at `info.canvas.svc.cluster.local` returns no entry for an optional dependent API, the component runs without the functionality that depends on it.
 
 The [UC007-F003 Optional Dependent APIs](../feature-definition-and-test-kit/features/UC007-F003-Dependent-APIs-Optional-Dependent-APIs.feature) BDD feature tests this behaviour.
+
+## Canvas info service availability
+
+Components can't read the DependentAPI resources, so the canvas info service is the only place where a component finds the url of a dependency. The Dependency Management operator therefore marks a DependentAPI as ready only after it has registered the dependency in the Service Inventory. A dependency the Canvas has resolved but not registered isn't usable by the component yet.
+
+The `status.depapiStatus` of a DependentAPI resource shows the outcome of the registration in the `svcInvSync` field:
+
+| `svcInvSync` | `implementation.ready` | Meaning |
+|---|---|---|
+| `ok` | `true` | The dependency is registered; `svcInvID` holds the id of its Service Inventory entry. |
+| `failed` | `false` | The operator found the url (in `url`) but couldn't register it. `svcInvSyncMessage` gives the cause, for example a connection error. |
+| `disabled` | `true` | The canvas info service isn't installed, so there is nothing to wait for. |
+
+The operator writes the url and the failure as soon as it knows them, so `kubectl get dependentapi -o yaml` shows why a dependency isn't ready without reading the operator log. It retries a failed registration every 30 seconds (the `SVCINV_RETRY_INTERVAL_SECONDS` environment variable of the operator) until it succeeds, and the DependentAPI then becomes ready. An unhealthy canvas info service, such as the database connection failure described in [issue 597](https://github.com/tmforum-oda/oda-canvas/issues/597), shows up this way.
+
+To install the Canvas without the canvas info service, set both values of the `canvas-oda` chart:
+
+```yaml
+canvas-info-service:
+  enabled: false
+dependentapi-simple-operator:
+  canvasInfoEndpoint: ""
+```
+
+With an empty `canvasInfoEndpoint`, the operator marks each resolved DependentAPI as ready without registering it. Components must then get the url of their dependencies another way. If you install the canvas info service later and set `canvasInfoEndpoint` back, the operator restarts and registers the DependentAPIs that became ready while it was disabled.
+
+Deleting a component never waits for the canvas info service. If the service can't be reached, the operator logs the id of the Service Inventory entry it couldn't delete, and the DependentAPI is removed.
+
+The [UC007-F004 Canvas Info Service Availability](../feature-definition-and-test-kit/features/UC007-F004-Dependent-APIs-Canvas-Info-Availability.feature) BDD feature tests this behaviour.
