@@ -56,11 +56,37 @@ if GIT_COMMIT_SHA:
     logger.info("GIT_COMMIT_SHA=%s", GIT_COMMIT_SHA)
 
 # for local testing set environment variable $CANVAS_INFO_ENDPOINT to "http://localhost:8638"
+# Not set: use the default address. Set to an empty string: the canvas info service
+# is disabled (canvas-info-service.enabled: false in the canvas-oda chart), so resolved
+# dependencies are not registered in the Service Inventory.
+DEFAULT_CANVAS_INFO_ENDPOINT = "http://info.canvas.svc.cluster.local"
 CANVAS_INFO_ENDPOINT = os.getenv(
-    "CANVAS_INFO_ENDPOINT",
-    "http://info.canvas.svc.cluster.local",
-)
-logger.info(f"CANVAS_INFO_ENDPOINT=%s", CANVAS_INFO_ENDPOINT)
+    "CANVAS_INFO_ENDPOINT", DEFAULT_CANVAS_INFO_ENDPOINT
+).strip()
+if CANVAS_INFO_ENDPOINT:
+    logger.info(f"CANVAS_INFO_ENDPOINT=%s", CANVAS_INFO_ENDPOINT)
+else:
+    logger.info(
+        "CANVAS_INFO_ENDPOINT is empty: canvas info service disabled, "
+        "resolved dependencies are not registered in the Service Inventory"
+    )
+
+# timeout in seconds for each request to the canvas info service
+CANVAS_INFO_TIMEOUT_SECONDS = float(os.getenv("CANVAS_INFO_TIMEOUT_SECONDS", "10"))
+# interval in seconds between retries of a failed Service Inventory registration
+SVCINV_RETRY_INTERVAL_SECONDS = float(os.getenv("SVCINV_RETRY_INTERVAL_SECONDS", "30"))
+
+# values of status.depapiStatus.svcInvSync
+SVCINV_SYNC_OK = "ok"
+SVCINV_SYNC_FAILED = "failed"
+SVCINV_SYNC_DISABLED = "disabled"
+# longest svcInvSyncMessage written to the DependentAPI status
+SVCINV_MESSAGE_MAX_LENGTH = 300
+
+
+def canvas_info_enabled() -> bool:
+    return bool(CANVAS_INFO_ENDPOINT)
+
 
 componentname_label = os.getenv("COMPONENTNAME_LABEL", "oda.tmforum.org/componentName")
 
@@ -90,6 +116,17 @@ def exposedApiReady(exp_api):
 
 def implementationReady(depapiBody):
     return safe_get(None, depapiBody, "status", "implementation", "ready")
+
+
+def isConnected(depapiBody) -> bool:
+    """Return True if a DependentAPI has a provider.
+
+    It has the provider's url then, but it isn't ready until it is registered in the Service Inventory.
+    """
+    return bool(
+        implementationReady(depapiBody)
+        or safe_get(None, depapiBody, "status", "depapiStatus", "url")
+    )
 
 
 @logwrapper
@@ -298,15 +335,32 @@ async def dependentApiCreate(
 
     logw.debugInfo(f"Create/Update  called with for name {name}.{namespace}", body)
 
-    connected = implementationReady(body)
+    connected = isConnected(body)
     if connected and not specificationChanged(diff):  # avoid recursion
+        if not implementationReady(body) or ready_while_canvas_info_disabled(status):
+            # It isn't in the Service Inventory. Either its registration failed, or the canvas info
+            # service was disabled when it connected. This operator restarts when CANVAS_INFO_ENDPOINT
+            # changes, and on.resume brings the DependentAPI here.
+            logw.info(f"registering dependent api {name}.{namespace} again")
+            registerAndPatchDependentAPI(
+                logw,
+                kubernetes.client.CustomObjectsApi(),
+                namespace,
+                name,
+                body,
+                safe_get(None, status, "depapiStatus", "url"),
+            )
         return
+    # left behind if the canvas info service couldn't be reached when it was disconnected
+    old_entry = canvas_info_enabled() and safe_get(
+        None, status, "depapiStatus", "svcInvID"
+    )
     url = None
     try:
         url = get_depapi_url(logw, name, namespace, quick_get_comp_name(body))
     finally:
         # the provider of the old specification is not a provider of the new one
-        if connected and url is None:
+        if url is None and (connected or old_entry):
             clearDependentAPIStatus(logw, namespace, name, status)
     if url is None:
         # exposedApiEvent triggers this handler again when a matching ExposedAPI becomes ready
@@ -327,7 +381,7 @@ def list_waiting_depapis(logw: LogWrapper, exp_api) -> List[Dict[str, Any]]:
     return [
         depapi
         for depapi in depapis["items"]
-        if not implementationReady(depapi)
+        if not isConnected(depapi)
         and "deletionTimestamp" not in depapi["metadata"]
         and safe_get(None, depapi, "spec", "specification", "url") == spec_url
         and not belongs_to_component(exp_api, quick_get_comp_name(depapi))
@@ -406,13 +460,42 @@ async def replaceDefaultFinalizer(event, body, status, patch, name, **kwargs):
     ]
 
 
+def ready_while_canvas_info_disabled(status) -> bool:
+    return (
+        canvas_info_enabled()
+        and safe_get(None, status, "depapiStatus", "svcInvSync") == SVCINV_SYNC_DISABLED
+        and bool(safe_get(None, status, "depapiStatus", "url"))
+    )
+
+
 @logwrapper
 def removeServiceInventory(logw: LogWrapper, svc_id):
-    svc_info = cavas_info_instance()
-    ok = svc_info.delete_service(svc_id, ignore_not_found=True)
+    """Delete the Service Inventory entry of a DependentAPI.
+
+    Best effort: a canvas info service that is disabled or can't be reached must not
+    block the deletion of the DependentAPI, so this function never raises.
+
+    Returns:
+        False if the entry may still be there.
+    """
+    if not canvas_info_enabled():
+        logw.info(
+            f"canvas info service disabled, not deleting ServiceInventory entry {svc_id}"
+        )
+        return False
+    try:
+        svc_info = cavas_info_instance()
+        ok = svc_info.delete_service(svc_id, ignore_not_found=True)
+    except Exception as e:
+        logw.log(
+            logging.WARNING,
+            f"could not delete ServiceInventory entry {svc_id}, delete it by hand",
+            _svcinv_error_message(e),
+        )
+        return False
     if ok:
         logw.info(f"deleted ServiceInventory entry {svc_id}")
-    return ok
+    return True
 
 
 # when an oda.tmforum.org api resource is deleted
@@ -436,7 +519,9 @@ async def dependentApiDelete(
 
 def cavas_info_instance() -> ServiceInventoryAPI:
     if "svc_inv" not in INSTANCES:
-        INSTANCES["svc_inv"] = ServiceInventoryAPI(CANVAS_INFO_ENDPOINT)
+        INSTANCES["svc_inv"] = ServiceInventoryAPI(
+            CANVAS_INFO_ENDPOINT, timeout=CANVAS_INFO_TIMEOUT_SECONDS
+        )
     return INSTANCES["svc_inv"]
 
 
@@ -473,24 +558,38 @@ def updateServiceInventory(
 
 @logwrapper
 def clearDependentAPIStatus(logw: LogWrapper, namespace, name, status):
-    """Disconnect a DependentAPI: not ready, no url and no service inventory entry."""
+    """Disconnect a DependentAPI: not ready, no url and no service inventory entry.
+
+    If the entry can't be deleted, the DependentAPI is disconnected all the same. It keeps the id of
+    the entry then, and the error makes kopf call the handler again to delete it.
+    """
     logw.info(f"disconnecting dependent api {name}.{namespace}")
     svc_id = safe_get(None, status, "depapiStatus", "svcInvID")
-    if svc_id:
-        removeServiceInventory(logw, svc_id)
+    entry_left = bool(svc_id) and removeServiceInventory(logw, svc_id) is False
+    depapi_status = None
+    if entry_left:
+        depapi_status = {"url": None, "svcInvSync": None, "svcInvSyncMessage": None}
     kubernetes.client.CustomObjectsApi().patch_namespaced_custom_object(
         DEPAPI_GROUP,
         DEPAPI_VERSION,
         namespace,
         DEPAPI_PLURAL,
         name,
-        {"status": {"depapiStatus": None, "implementation": {"ready": False}}},
+        {"status": {"depapiStatus": depapi_status, "implementation": {"ready": False}}},
     )
+    if entry_left and canvas_info_enabled():
+        raise kopf.TemporaryError(
+            f"ServiceInventory entry {svc_id} of {name}.{namespace} is not deleted yet"
+        )
 
 
 @logwrapper
 def setDependentAPIStatus(logw: LogWrapper, namespace, name, url):
     """Helper function to update the url and implementation Ready status on the DependentAPI custom resource.
+
+    The url is always written. The DependentAPI becomes ready once it is registered in the
+    Service Inventory, or straight away if the canvas info service is disabled
+    (see registerAndPatchDependentAPI).
 
     Args:
         * namespace (String): namespace of the DependentAPI cutom resours
@@ -498,11 +597,9 @@ def setDependentAPIStatus(logw: LogWrapper, namespace, name, url):
         * url (String): communication parameter url
 
     Returns:
-        No return value.
+        True if the DependentAPI was marked ready.
     """
-    logw.info(
-        f"setting implementation status to ready for dependent api {name}.{namespace}"
-    )
+    logw.info(f"resolved dependent api {name}.{namespace} to {url}")
     api_instance = kubernetes.client.CustomObjectsApi()
     try:
         depapi = api_instance.get_namespaced_custom_object(
@@ -517,33 +614,136 @@ def setDependentAPIStatus(logw: LogWrapper, namespace, name, url):
             raise kopf.TemporaryError(
                 f"setDependentAPIStatus: Exception in get_namespaced_custom_object: {e.body}"
             )
-    da_name = depapi["spec"]["name"]
-    if not ("status" in depapi.keys()):
-        depapi["status"] = {}
-    if not ("depapiStatus" in depapi["status"]):
-        depapi["status"]["depapiStatus"] = {}
-    depapi["status"]["depapiStatus"]["url"] = url
-    depapi["status"]["implementation"] = {"ready": True}
+    return registerAndPatchDependentAPI(
+        logw, api_instance, namespace, name, depapi, url
+    )
 
-    try:
-        component_name = safe_get(
-            None, depapi, "metadata", "labels", "oda.tmforum.org/componentName"
-        )
-        specification = safe_get(None, depapi, "spec", "specification")
-        svc_id = updateServiceInventory(
-            logw, component_name, da_name, specification, url
-        )
-        depapi["status"]["depapiStatus"]["svcInvID"] = svc_id
-    except Exception as e:
-        raise kopf.TemporaryError(
-            f"setDependentAPIStatus: Exception in updateServiceInventory: {str(e)}"
-        )
 
+def _svcinv_error_message(e: Exception) -> str:
+    message = f"{type(e).__name__}: {e}"
+    if len(message) > SVCINV_MESSAGE_MAX_LENGTH:
+        message = message[: SVCINV_MESSAGE_MAX_LENGTH - 3] + "..."
+    return message
+
+
+def depapi_status_patch(url, ready, svc_inv_sync, message=None, svc_id=None):
+    """Build a merge patch that changes only the status of a DependentAPI.
+
+    A key set to None is removed from the status by the merge patch, so a message
+    left by an earlier failure is cleared once the registration succeeds.
+    """
+    depapi_status = {
+        "url": url,
+        "svcInvSync": svc_inv_sync,
+        "svcInvSyncMessage": message,
+    }
+    if svc_id is not None:
+        depapi_status["svcInvID"] = svc_id
+    return {
+        "status": {"depapiStatus": depapi_status, "implementation": {"ready": ready}}
+    }
+
+
+def patchDependentAPIStatus(api_instance, namespace, name, patch):
     try:
         _ = api_instance.patch_namespaced_custom_object(
-            DEPAPI_GROUP, DEPAPI_VERSION, namespace, DEPAPI_PLURAL, name, depapi
+            DEPAPI_GROUP, DEPAPI_VERSION, namespace, DEPAPI_PLURAL, name, patch
         )
     except ApiException as e:
         raise kopf.TemporaryError(
-            f"setDependentAPIStatus: Exception in patch_namespaced_custom_object: {e.body}"
+            f"patchDependentAPIStatus: Exception in patch_namespaced_custom_object: {e.body}"
         )
+
+
+@logwrapper
+def registerAndPatchDependentAPI(
+    logw: LogWrapper, api_instance, namespace, name, depapi, url
+) -> bool:
+    """Register a resolved DependentAPI in the Service Inventory and write the result to its status.
+
+    Components find their dependencies only through the canvas info service (UC007), so the
+    DependentAPI is ready only once its Service Inventory entry exists. If the registration
+    fails, the url and the failure are still written, the DependentAPI stays not ready and
+    the retryServiceInventory timer tries again. If the canvas info service is disabled,
+    there is nothing to wait for and the DependentAPI is ready straight away.
+
+    Returns:
+        True if the DependentAPI was marked ready.
+    """
+    if not canvas_info_enabled():
+        logw.info(
+            f"canvas info service disabled, dependent api {name}.{namespace} is ready without a ServiceInventory entry"
+        )
+        patch = depapi_status_patch(url, True, SVCINV_SYNC_DISABLED)
+        patchDependentAPIStatus(api_instance, namespace, name, patch)
+        return True
+
+    component_name = safe_get(None, depapi, "metadata", "labels", componentname_label)
+    dependency_name = safe_get(None, depapi, "spec", "name")
+    specification = safe_get(None, depapi, "spec", "specification")
+    try:
+        svc_id = updateServiceInventory(
+            logw, component_name, dependency_name, specification, url
+        )
+    except Exception as e:
+        message = _svcinv_error_message(e)
+        logw.log(
+            logging.WARNING,
+            f"ServiceInventory registration failed for dependent api {name}.{namespace}, retrying every {SVCINV_RETRY_INTERVAL_SECONDS}s",
+            message,
+        )
+        previous_message = safe_get(
+            None, depapi, "status", "depapiStatus", "svcInvSyncMessage"
+        )
+        previous_sync = safe_get(None, depapi, "status", "depapiStatus", "svcInvSync")
+        previous_url = safe_get(None, depapi, "status", "depapiStatus", "url")
+        if (
+            previous_sync != SVCINV_SYNC_FAILED
+            or previous_message != message
+            or previous_url != url
+        ):
+            patch = depapi_status_patch(url, False, SVCINV_SYNC_FAILED, message)
+            patchDependentAPIStatus(api_instance, namespace, name, patch)
+        return False
+
+    patch = depapi_status_patch(url, True, SVCINV_SYNC_OK, svc_id=svc_id)
+    patchDependentAPIStatus(api_instance, namespace, name, patch)
+    return True
+
+
+def svcinv_retry_pending(status, **_) -> bool:
+    return (
+        canvas_info_enabled()
+        and safe_get(None, status, "depapiStatus", "svcInvSync") == SVCINV_SYNC_FAILED
+        and bool(safe_get(None, status, "depapiStatus", "url"))
+        and safe_get(None, status, "implementation", "ready") is not True
+    )
+
+
+@kopf.timer(
+    DEPAPI_GROUP,
+    DEPAPI_VERSION,
+    DEPAPI_PLURAL,
+    interval=SVCINV_RETRY_INTERVAL_SECONDS,
+    initial_delay=SVCINV_RETRY_INTERVAL_SECONDS,
+    when=svcinv_retry_pending,
+)
+async def retryServiceInventory(body, status, namespace, name, **kwargs):
+    """Retry the Service Inventory registration of a resolved DependentAPI.
+
+    Runs only for DependentAPIs whose registration failed (status.depapiStatus.svcInvSync
+    is 'failed'). The create/update handler gives up after its kopf retries, so without
+    this timer a DependentAPI would stay not ready after the canvas info service
+    comes back.
+    """
+    logw = LogWrapper(
+        handler_name="retryServiceInventory", function_name="retryServiceInventory"
+    )
+    logw.set(
+        component_name=quick_get_comp_name(body),
+        resource_name=f"DepAPI/{name}",
+    )
+    url = safe_get(None, status, "depapiStatus", "url")
+    api_instance = kubernetes.client.CustomObjectsApi()
+    if registerAndPatchDependentAPI(logw, api_instance, namespace, name, body, url):
+        logw.info(f"ServiceInventory registration of {name}.{namespace} succeeded")

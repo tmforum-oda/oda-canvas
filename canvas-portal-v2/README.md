@@ -114,7 +114,7 @@ How this fits together:
 
 ## Helm install flow
 
-Helm operations run by shelling out to the `helm` v3.15.4 binary baked into the backend image (`backend/k8s/helm/installer.py`).
+Helm operations run by shelling out to the `helm` v3.22.2 binary baked into the backend image (`backend/k8s/helm/installer.py`).
 
 1. **Repositories** (`/api/helm/repos`) are kept in a JSON catalog on the PVC (`/app/data/helm-repositories.json`). `POST /repos` adds one and `POST /repos/{name}/sync` refreshes its chart index. The portal does not rely on the container's `helm repo` state.
 2. **Browse and configure.** The UI lists charts and versions from the catalog and fetches default values with `GET /api/helm/values`.
