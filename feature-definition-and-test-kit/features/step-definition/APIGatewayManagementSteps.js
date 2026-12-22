@@ -176,7 +176,7 @@ When('I install the {string} package for testing API resources', async function 
   await packageManagerUtils.installPackage(componentPackage, global.currentReleaseName, NAMESPACE);
 });
 
-When('I delete the {string} package', async function (componentPackage) {
+When('I delete the {string} package', {timeout : 300 * 1000 + TIMEOUT_BUFFER}, async function (componentPackage) {
   await packageManagerUtils.uninstallPackage(global.currentReleaseName || DEFAULT_RELEASE_NAME, NAMESPACE);
 });
 
