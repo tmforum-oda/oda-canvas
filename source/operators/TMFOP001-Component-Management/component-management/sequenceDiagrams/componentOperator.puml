@@ -28,6 +28,7 @@ note over API, DependentAPI: Each child resource reports its own status,\nset by
 
 API-> componentController: API resource changed
 componentController -> componentController: Read the status of all the Component's children
+componentController -> API: Make child of Component\n(children packaged separately in the Helm chart)
 componentController -> Component: Update status.summary/status.deployment_status (only if it changed)
 
 Component-> componentController: deployment_status = In-Progress-IDConfOp
@@ -36,5 +37,15 @@ IdentityConfig-> componentController: IdentityConfig resource changed
 SecretsManagement-> componentController : SecretsManagement resource changed
 DependentAPI-> componentController : DependentAPI resource changed
 componentController -> Component: Update status.summary/status.deployment_status\n(In-Progress-SecretMan, In-Progress-DepApi, Complete)
+
+Component-> componentController: Delete Component
+componentController -> Component: Set status.summary/status.deployment_status = Deleting
+componentController -> API: Delete API resources
+componentController -> IdentityConfig: Delete IdentityConfig resource
+componentController -> SecretsManagement: Delete SecretsManagement resource
+componentController -> DependentAPI: Delete DependentAPI resources
+note over API, DependentAPI: Each child's own operator cleans up\nbefore the child is removed
+componentController -> componentController: Wait until all the Component's children are deleted
+componentController -> Component: Remove finalizer (Component is deleted)
 
 @enduml

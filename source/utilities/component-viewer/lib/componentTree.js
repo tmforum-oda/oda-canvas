@@ -14,6 +14,7 @@ export const DEPLOYMENT_STATUS_DESCRIPTIONS = {
     'In-Progress-IDConfOp': 'Component controller configuring Identity Management',
     'In-Progress-SecretMan': 'Component controller configuring Secrets Management',
     'In-Progress-DepApi': 'Component controller configuring Dependent APIs',
+    'Deleting': 'Component controller deleting the component\'s sub-resources',
 };
 
 export const COMPONENT_NAME_LABEL = 'oda.tmforum.org/componentName';

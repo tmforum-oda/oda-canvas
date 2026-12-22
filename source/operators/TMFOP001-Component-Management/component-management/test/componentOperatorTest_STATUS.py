@@ -103,8 +103,8 @@ def child(name, ready=True, component=COMPONENT_NAME, label=True, owner_uid=None
     return body
 
 
-def identity_config(provider="Keycloak", name=COMPONENT_NAME):
-    body = child(name, ready=None)
+def identity_config(provider="Keycloak", name=COMPONENT_NAME, owner_uid=None):
+    body = child(name, ready=None, owner_uid=owner_uid)
     if provider is not None:
         body["status"] = {
             "identityConfig": {"identityProvider": provider, "listenerRegistered": True}
@@ -113,11 +113,15 @@ def identity_config(provider="Keycloak", name=COMPONENT_NAME):
 
 
 def all_ready_children():
+    """The children the Component operator created from the Component spec, all ready."""
     return {
-        "ExposedAPI": [child(CORE_API), child(METRICS_API)],
-        "IdentityConfig": [identity_config()],
+        "ExposedAPI": [
+            child(CORE_API, owner_uid=COMPONENT_UID),
+            child(METRICS_API, owner_uid=COMPONENT_UID),
+        ],
+        "IdentityConfig": [identity_config(owner_uid=COMPONENT_UID)],
         "SecretsManagement": [],
-        "DependentAPI": [child(CORE_DEPAPI)],
+        "DependentAPI": [child(CORE_DEPAPI, owner_uid=COMPONENT_UID)],
     }
 
 
@@ -718,6 +722,56 @@ def test_operator_does_not_share_the_default_kopf_finalizer():
     assert settings.persistence.finalizer != default
 
 
+# ------------- sub-resources packaged separately in the Helm chart -------------- #
+
+
+def make_slim_component():
+    """A Component whose sub-resources are all packaged separately (ADR-0022): only metadata in its spec."""
+    component = make_component()
+    component["spec"] = {"componentMetadata": {"name": "productcatalogmanagement"}}
+    return component
+
+
+def test_slim_component_expects_no_identity_config_of_its_own():
+    assert co.expectedIdentityConfigs({}, COMPONENT_NAME) == set()
+    assert co.expectedIdentityConfigs(make_component()["spec"], COMPONENT_NAME) == {
+        COMPONENT_NAME
+    }
+
+
+def test_slim_component_is_complete_when_its_labelled_children_are_ready():
+    children = {
+        "ExposedAPI": [child("pc-catalog"), child("pc-metrics")],
+        "IdentityConfig": [identity_config(name="pc-identity")],
+        "SecretsManagement": [],
+        "DependentAPI": [child("pc-downstream")],
+    }
+    assert co.calculateDeploymentStatus(make_slim_component(), children) == "Complete"
+
+
+def test_slim_component_waits_for_each_labelled_child():
+    component = make_slim_component()
+    cases = [
+        ("ExposedAPI", child("pc-catalog", ready=False), "In-Progress-CompCon"),
+        ("IdentityConfig", identity_config(provider=None), "In-Progress-IDConfOp"),
+        (
+            "SecretsManagement",
+            child("pc-secrets", ready=False),
+            "In-Progress-SecretMan",
+        ),
+        ("DependentAPI", child("pc-downstream", ready=False), "In-Progress-DepApi"),
+    ]
+    for kind, unready, stage in cases:
+        children = {
+            "ExposedAPI": [child("pc-catalog")],
+            "IdentityConfig": [identity_config()],
+            "SecretsManagement": [],
+            "DependentAPI": [],
+        }
+        children[kind] = [unready]
+        assert co.calculateDeploymentStatus(component, children) == stage, kind
+
+
 class RecordingApi:
     """CustomObjectsApi that returns one IdentityConfig (or 404) and records writes."""
 
@@ -775,6 +829,20 @@ def test_identity_handler_also_runs_for_a_component_that_starts_at_its_stage():
     assert reasons == {"create", "update", "resume"}
 
 
+def test_identity_handler_creates_nothing_for_a_slim_component():
+    api = RecordingApi(existing=None)
+    assert run_identity_handler(make_slim_component(), api) is None
+    assert api.writes == []
+
+
+def test_identity_handler_leaves_a_chart_packaged_identity_config_alone():
+    packaged = identity_config()
+    packaged["spec"] = {"canvasSystemRole": "SomethingElse"}
+    api = RecordingApi(existing=packaged)
+    assert run_identity_handler(make_component(), api) is None
+    assert api.writes == []
+
+
 def test_identity_handler_updates_the_identity_config_it_created():
     own = identity_config()
     own["metadata"]["ownerReferences"] = [
@@ -796,3 +864,192 @@ def test_identity_handler_waits_for_identity_config_of_earlier_component():
     with pytest.raises(co.kopf.TemporaryError):
         run_identity_handler(make_component(), api)
     assert api.writes == []
+
+
+# ---------------- adopting sub-resources packaged separately ---------------- #
+
+
+def test_labelled_child_without_owner_is_adopted():
+    packaged = child("pc-catalog")
+    packaged["metadata"]["resourceVersion"] = "42"
+    patch = co.adoptionPatch(packaged, make_component())
+    assert patch["metadata"]["resourceVersion"] == "42"
+    assert patch["metadata"]["annotations"] == {
+        co.ADOPTED_BY_ANNOTATION: COMPONENT_NAME
+    }
+    (owner,) = patch["metadata"]["ownerReferences"]
+    assert owner["kind"] == "Component"
+    assert owner["name"] == COMPONENT_NAME
+    assert owner["uid"] == COMPONENT_UID
+    assert owner["controller"] is True
+
+
+def test_adoption_keeps_existing_owners_and_controller():
+    packaged = child("pc-catalog")
+    other = {"kind": "Thing", "name": "x", "uid": "x-uid", "controller": True}
+    packaged["metadata"]["ownerReferences"] = [other]
+    owners = co.adoptionPatch(packaged, make_component())["metadata"]["ownerReferences"]
+    assert owners[0] == other
+    assert owners[1]["uid"] == COMPONENT_UID
+    assert owners[1]["controller"] is False
+
+
+def test_children_that_are_not_adopted():
+    component = make_component()
+    deleting = child("pc-catalog")
+    deleting["metadata"]["deletionTimestamp"] = "2026-12-17T10:00:00Z"
+    cases = {
+        "created by the operator": child("pc-catalog", owner_uid=COMPONENT_UID),
+        "of an earlier Component": child("pc-catalog", owner_uid="earlier-uid"),
+        "of another Component": child("pc-catalog", component="other-component"),
+        "without the label": child("pc-catalog", label=False),
+        "being deleted": deleting,
+    }
+    for case, body in cases.items():
+        assert co.adoptionPatch(body, component) is None, case
+
+
+def test_update_adopts_separately_packaged_children_once():
+    children = all_ready_children()
+    children["ExposedAPI"].append(child("pc-catalog"))
+    children["DependentAPI"].append(child("pc-downstream"))
+    result, api = run_update(make_component(), children)
+    assert result == "Complete"
+    adopted = [
+        (c.args[3], c.args[4])
+        for c in api.patch_namespaced_custom_object.call_args_list
+        if c.args[3] != "components"
+    ]
+    assert adopted == [
+        ("exposedapis", "pc-catalog"),
+        ("dependentapis", "pc-downstream"),
+    ]
+
+
+def test_adoption_conflict_does_not_stop_the_status_update():
+    children = all_ready_children()
+    children["ExposedAPI"].append(child("pc-catalog"))
+    api_calls = []
+
+    def patch(group, version, namespace, plural, name, body):
+        api_calls.append(plural)
+        if plural == "exposedapis":
+            raise co.ApiException(status=409)
+
+    api = mock.MagicMock()
+    api.get_namespaced_custom_object.return_value = make_component()
+    api.list_namespaced_custom_object.side_effect = (
+        lambda group, version, namespace, plural: {
+            "items": children.get(
+                next(t.kind for t in co.CHILD_TYPES if t.plural == plural), []
+            )
+        }
+    )
+    api.patch_namespaced_custom_object.side_effect = patch
+    with mock.patch.object(co.kubernetes.client, "CustomObjectsApi", return_value=api):
+        result = asyncio.run(
+            co.updateDeploymentStatus(LogWrapper(), "components", COMPONENT_NAME)
+        )
+    assert result == "Complete"
+    assert api_calls == ["exposedapis", "components"]
+
+
+def test_identity_handler_leaves_an_adopted_identity_config_alone():
+    adopted = identity_config(owner_uid=COMPONENT_UID)
+    adopted["metadata"]["annotations"] = {co.ADOPTED_BY_ANNOTATION: COMPONENT_NAME}
+    adopted["spec"] = {"canvasSystemRole": "SomethingElse"}
+    api = RecordingApi(existing=adopted)
+    assert run_identity_handler(make_component(), api) is None
+    assert api.writes == []
+
+
+# ------------------------------ deleting a Component ------------------------------ #
+
+
+def run_delete(component, children):
+    """Run the componentDeleted handler against a fake API; return the result (or the exception) and the API."""
+    api = mock.MagicMock()
+    api.list_namespaced_custom_object.side_effect = (
+        lambda group, version, namespace, plural: {
+            "items": children.get(
+                next(t.kind for t in co.CHILD_TYPES if t.plural == plural), []
+            )
+        }
+    )
+    with mock.patch.object(co.kubernetes.client, "CustomObjectsApi", return_value=api):
+        try:
+            result = asyncio.run(
+                co.componentDeleted(
+                    body=component, namespace="components", name=COMPONENT_NAME
+                )
+            )
+        except co.kopf.TemporaryError as e:
+            result = e
+    return result, api
+
+
+def deleting_component():
+    component = make_component()
+    component["metadata"]["deletionTimestamp"] = "2026-12-17T10:00:00Z"
+    component["status"] = {"summary/status": {"deployment_status": "Complete"}}
+    return component
+
+
+def test_deleting_component_sets_deleting_and_deletes_every_child():
+    children = all_ready_children()
+    children["ExposedAPI"].append(child("pc-catalog"))  # packaged separately
+    children["ExposedAPI"].append(child("other-api", component="other-component"))
+    result, api = run_delete(deleting_component(), children)
+
+    assert isinstance(result, co.kopf.TemporaryError)
+    api.patch_namespaced_custom_object.assert_called_once_with(
+        "oda.tmforum.org",
+        "v1",
+        "components",
+        "components",
+        COMPONENT_NAME,
+        {"status": {"summary/status": {"deployment_status": "Deleting"}}},
+    )
+    deleted = sorted(
+        (c.kwargs["plural"], c.kwargs["name"])
+        for c in api.delete_namespaced_custom_object.call_args_list
+    )
+    assert deleted == sorted(
+        [
+            ("exposedapis", CORE_API),
+            ("exposedapis", METRICS_API),
+            ("exposedapis", "pc-catalog"),
+            ("identityconfigs", COMPONENT_NAME),
+            ("dependentapis", CORE_DEPAPI),
+        ]
+    )
+
+
+def test_deleting_component_waits_for_children_already_being_deleted():
+    terminating = child(CORE_API, owner_uid=COMPONENT_UID)
+    terminating["metadata"]["deletionTimestamp"] = "2026-12-17T10:00:01Z"
+    component = deleting_component()
+    component["status"] = {"summary/status": {"deployment_status": "Deleting"}}
+    result, api = run_delete(component, {"ExposedAPI": [terminating]})
+
+    assert isinstance(result, co.kopf.TemporaryError)
+    assert CORE_API in str(result)
+    api.delete_namespaced_custom_object.assert_not_called()
+    api.patch_namespaced_custom_object.assert_not_called()
+
+
+def test_deleting_component_is_released_when_no_children_remain():
+    others = {"ExposedAPI": [child("other-api", component="other-component")]}
+    result, api = run_delete(deleting_component(), others)
+    assert result is None
+    api.delete_namespaced_custom_object.assert_not_called()
+
+
+def test_status_is_not_recalculated_while_deleting():
+    component = deleting_component()
+    component["status"] = {"summary/status": {"deployment_status": "Deleting"}}
+    children = all_ready_children()
+    children["ExposedAPI"].append(child("pc-catalog"))
+    result, api = run_update(component, children)
+    assert result is None
+    api.patch_namespaced_custom_object.assert_not_called()

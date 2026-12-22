@@ -1,0 +1,18 @@
+apiVersion: oda.tmforum.org/v1
+kind: ExposedAPI
+metadata:
+  name: {{.Release.Name}}-{{.Values.component.name}}-userrolesandpermissions-v5
+  labels:
+    oda.tmforum.org/componentName: {{.Release.Name}}-{{.Values.component.name}}
+spec:
+  name: userrolesandpermissions
+  segment: securityFunction
+  apiType: openapi
+  specification:
+    url: "https://raw.githubusercontent.com/tmforum-oda/reference-example-components/master/source/ProductCatalog/permissionSpecificationSetMicroservice/implementation/api/TMF672-Roles_And_Permissions-v5.0.0.oas.yaml"
+    version: v5
+  implementation: {{.Release.Name}}-permissionspecapi
+  path: /{{.Release.Name}}-{{.Values.component.name}}/rolesAndPermissionsManagement/v5
+  developerUI: /{{.Release.Name}}-{{.Values.component.name}}/rolesAndPermissionsManagement/v5/docs
+  port: 8080
+  {{- include "productcatalog.gatewayConfiguration" . | nindent 2 }}
