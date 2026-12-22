@@ -8,6 +8,7 @@ The DependentAPI Simple Operator
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
+| canvasInfoEndpoint | string | `"http://info.canvas.svc.cluster.local"` | Canvas info service (TMF638 Service Inventory) where resolved dependencies are registered. Set it to `""` when the canvas info service is not installed. |
 | image | string | `"tmforumodacanvas/dependentapi-simple-operator"` |  |
 | imagePullPolicy | string | `"IfNotPresent"` |  |
 | loglevel | string | `"20"` |  |
