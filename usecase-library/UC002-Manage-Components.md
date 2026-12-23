@@ -7,7 +7,7 @@ It uses the following assumptions:
 * The ODA Component describes the requirements (for its Core Function, Management and Security) in a machine-readible specification conforming to the [Component Design Guidelines](https://github.com/tmforum-oda/oda-ca-docs/blob/master/ODAComponentDesignGuidelines.md).
 * The ODA Component conforms to the latest [ODA Component API Specification](https://github.com/tmforum-oda/oda-canvas/blob/main/charts/oda-crds/templates/oda-component-crd.yaml) or the previous (N-1) or (N-2) version.
 * The Component Operator decomposes the ODA Component resource into multiple sub-resources (for Exposed APIs, Dependent APIs, Published Events, Subscribed Events, Observability, Identity etc). These sub-resources are processed by their corresponding operators.
-* The Component Operator summarises the status of the sub-resources and the overall status of the ODA Component. The component will have a status of 'In-Progress' until all the sub-resource updates are complete. The component will then have a status of 'Complete'. 
+* Each sub-resource reports its own status. The Component Operator works out the overall status of the ODA Component from the status of its sub-resources, and keeps only that overall status on the Component. The component will have a status of 'In-Progress' until all the sub-resource updates are complete. The component will then have a status of 'Complete'. 
 
 ## Install component
 
