@@ -9,6 +9,8 @@ import {
     getCrdVersion,
     getDeploymentStatus,
     formatDeploymentStatus,
+    apiStatus,
+    belongsToComponent,
     formatApiStatuses,
     buildComponentTree,
     createTroubleshootingText,
@@ -26,6 +28,9 @@ function stripTree(value) {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [strip(k), stripTree(v)]));
 }
 
+const COMPONENT_NAME = 'pc-productcatalogmanagement';
+const COMPONENT_UID = '821d73a9-c11b-44c9-be3f-da203f477955';
+
 function api(name, overrides = {}) {
     return {
         name,
@@ -36,17 +41,48 @@ function api(name, overrides = {}) {
     };
 }
 
-// Modelled on a deployed pc-productcatalogmanagement component.
+// An ExposedAPI custom resource of the component, as the API operator reports it.
+function exposedAPI(name, segment, overrides = {}) {
+    const status = api(name, overrides);
+    return {
+        metadata: { name, labels: { 'oda.tmforum.org/componentName': COMPONENT_NAME } },
+        spec: { segment },
+        status: {
+            apiStatus: { url: status.url, developerUI: status.developerUI },
+            implementation: { ready: status.ready },
+        },
+    };
+}
+
+// Modelled on a deployed pc-productcatalogmanagement component. Its status holds
+// only the deployment status: the API and identity status is in its children.
 function completeComponent() {
     return {
-        metadata: { name: 'pc-productcatalogmanagement' },
-        status: {
-            'summary/status': { deployment_status: 'Complete' },
-            coreAPIs: [api('productcatalogmanagement-v4'), api('promotionmanagement-v4')],
-            managementAPIs: [api('metrics', { developerUI: undefined })],
-            securityAPIs: [api('userrolesandpermissions-v5')],
-            identityConfig: { identityProvider: 'Keycloak', listenerRegistered: true },
-        },
+        metadata: { name: COMPONENT_NAME, uid: COMPONENT_UID },
+        status: { 'summary/status': { deployment_status: 'Complete' } },
+    };
+}
+
+// An ExposedAPI of another component in the same namespace: never shown.
+const otherComponentAPI = {
+    metadata: { name: 'other-component-api', labels: { 'oda.tmforum.org/componentName': 'other' } },
+    spec: { segment: 'coreFunction' },
+    status: { implementation: { ready: false } },
+};
+
+function completeChildren() {
+    return {
+        exposedAPIs: [
+            exposedAPI('productcatalogmanagement-v4', 'coreFunction'),
+            exposedAPI('promotionmanagement-v4', 'coreFunction'),
+            exposedAPI('metrics', 'managementFunction', { developerUI: undefined }),
+            exposedAPI('userrolesandpermissions-v5', 'securityFunction'),
+            otherComponentAPI,
+        ],
+        identityConfigs: [{
+            metadata: { name: COMPONENT_NAME, ownerReferences: [{ kind: 'Component', uid: COMPONENT_UID }] },
+            status: { identityConfig: { identityProvider: 'Keycloak', listenerRegistered: true } },
+        }],
     };
 }
 
@@ -109,7 +145,7 @@ describe('getDeploymentStatus', () => {
     });
 
     it('returns Starting when the status has no summary yet', () => {
-        assert.equal(getDeploymentStatus({ status: { coreAPIs: [] } }), 'Starting');
+        assert.equal(getDeploymentStatus({ status: {} }), 'Starting');
     });
 });
 
@@ -160,15 +196,42 @@ describe('formatApiStatuses', () => {
         assert.deepEqual(input, copy);
     });
 
-    it('handles missing or object-shaped API lists', () => {
+    it('handles a missing API list', () => {
         assert.deepEqual(formatApiStatuses(undefined), {});
-        assert.deepEqual(Object.keys(formatApiStatuses({ first: api('a') })), ['a']);
+    });
+});
+
+describe('apiStatus', () => {
+    it('reads the URL, developer UI and readiness from the ExposedAPI', () => {
+        assert.deepEqual(apiStatus(exposedAPI('a', 'coreFunction')), api('a'));
+    });
+
+    it('is not ready until the API operator reports it', () => {
+        assert.deepEqual(apiStatus({ metadata: { name: 'a' } }), {
+            name: 'a', url: undefined, developerUI: undefined, ready: false,
+        });
+    });
+});
+
+describe('belongsToComponent', () => {
+    it('matches the componentName label', () => {
+        assert.ok(belongsToComponent(exposedAPI('a', 'coreFunction'), completeComponent()));
+    });
+
+    it('matches an owner reference to the component', () => {
+        const child = { metadata: { ownerReferences: [{ kind: 'Component', uid: COMPONENT_UID }] } };
+        assert.ok(belongsToComponent(child, completeComponent()));
+    });
+
+    it('ignores children of other components', () => {
+        const child = { metadata: { labels: { 'oda.tmforum.org/componentName': 'other' } } };
+        assert.ok(!belongsToComponent(child, completeComponent()));
     });
 });
 
 describe('buildComponentTree', () => {
     it('builds the APIs and Identity Management tree for a complete component', () => {
-        assert.deepEqual(stripTree(buildComponentTree(completeComponent())), {
+        assert.deepEqual(stripTree(buildComponentTree(completeComponent(), completeChildren())), {
             APIs: {
                 coreFunction: {
                     'productcatalogmanagement-v4': {
@@ -197,34 +260,21 @@ describe('buildComponentTree', () => {
         });
     });
 
-    it('returns an empty tree for a component with no status', () => {
+    it('returns an empty tree for a component with no children yet', () => {
         assert.deepEqual(buildComponentTree({ metadata: { name: 'new' } }), {});
+        assert.deepEqual(buildComponentTree({ metadata: { name: 'new' } }, completeChildren()), {});
     });
 
     it('omits empty API groups', () => {
-        const component = completeComponent();
-        component.status.managementAPIs = [];
-        delete component.status.securityAPIs;
-        assert.deepEqual(Object.keys(stripTree(buildComponentTree(component)).APIs), ['coreFunction']);
-    });
-
-    it('reads identity status from the legacy security_client_add key', () => {
-        const component = completeComponent();
-        delete component.status.identityConfig;
-        component.status['security_client_add/status.summary/status.deployment_status'] = {
-            identityProvider: 'Keycloak',
-            listenerRegistered: true,
-        };
-        assert.deepEqual(stripTree(buildComponentTree(component))['Identity Management'], {
-            identityProvider: 'Keycloak',
-            status: 'registered',
-        });
+        const children = completeChildren();
+        children.exposedAPIs = children.exposedAPIs.filter((child) => child.spec.segment === 'coreFunction');
+        assert.deepEqual(Object.keys(stripTree(buildComponentTree(completeComponent(), children)).APIs), ['coreFunction']);
     });
 
     it('does not show registered until the listener is registered', () => {
-        const component = completeComponent();
-        component.status.identityConfig.listenerRegistered = false;
-        assert.deepEqual(stripTree(buildComponentTree(component))['Identity Management'], {
+        const children = completeChildren();
+        children.identityConfigs[0].status.identityConfig.listenerRegistered = false;
+        assert.deepEqual(stripTree(buildComponentTree(completeComponent(), children))['Identity Management'], {
             identityProvider: 'Keycloak',
         });
     });
@@ -232,31 +282,31 @@ describe('buildComponentTree', () => {
 
 describe('createTroubleshootingText', () => {
     it('returns no text for a complete component', () => {
-        assert.equal(createTroubleshootingText('Complete', completeComponent()), '');
+        assert.equal(createTroubleshootingText('Complete', completeComponent(), completeChildren()), '');
     });
 
     it('reports APIs still being configured', () => {
-        const text = strip(createTroubleshootingText('In-Progress-CompCon', completeComponent()));
+        const text = strip(createTroubleshootingText('In-Progress-CompCon', completeComponent(), completeChildren()));
         assert.equal(text, 'Troubleshooting: Component controller is still configuring APIs.\n');
     });
 
     it('reports APIs without a URL', () => {
-        const component = completeComponent();
-        component.status.managementAPIs[0].url = undefined;
-        const text = strip(createTroubleshootingText('In-Progress-CompCon', component));
+        const children = completeChildren();
+        delete children.exposedAPIs[2].status.apiStatus.url;
+        const text = strip(createTroubleshootingText('In-Progress-CompCon', completeComponent(), children));
         assert.match(text, /Not all APIs have a valid URL/);
         assert.doesNotMatch(text, /Not all APIs are ready/);
     });
 
     it('reports APIs that are not ready', () => {
-        const component = completeComponent();
-        component.status.securityAPIs[0].ready = false;
-        const text = strip(createTroubleshootingText('In-Progress-CompCon', component));
+        const children = completeChildren();
+        children.exposedAPIs[3].status.implementation.ready = false;
+        const text = strip(createTroubleshootingText('In-Progress-CompCon', completeComponent(), children));
         assert.match(text, /Not all APIs are ready/);
         assert.doesNotMatch(text, /Not all APIs have a valid URL/);
     });
 
-    it('handles an in-progress component with no API status yet', () => {
+    it('handles an in-progress component with no APIs yet', () => {
         const text = strip(createTroubleshootingText('In-Progress-CompCon', { status: {} }));
         assert.equal(text, 'Troubleshooting: Component controller is still configuring APIs.\n');
     });

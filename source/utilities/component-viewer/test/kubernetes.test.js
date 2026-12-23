@@ -5,6 +5,7 @@ import {
     COMPONENT_PLURAL,
     findComponentsCrdVersion,
     listComponents,
+    listComponentChildren,
 } from '../lib/kubernetes.js';
 
 const componentsCrd = {
@@ -86,5 +87,20 @@ describe('listComponents', () => {
     it('returns an empty list when the response has no items', async () => {
         const customApi = { async listNamespacedCustomObject() { return {}; } };
         assert.deepEqual(await listComponents(customApi, 'v1', 'components'), []);
+    });
+});
+
+describe('listComponentChildren', () => {
+    it('lists the ExposedAPIs and IdentityConfigs in the namespace', async () => {
+        const customApi = fakeCustomApi({ components: [{ metadata: { name: 'x' } }] });
+        const children = await listComponentChildren(customApi, 'my-namespace');
+        assert.deepEqual(customApi.calls, [
+            ['listNamespacedCustomObject', { group: COMPONENT_GROUP, version: 'v1', namespace: 'my-namespace', plural: 'exposedapis' }],
+            ['listNamespacedCustomObject', { group: COMPONENT_GROUP, version: 'v1', namespace: 'my-namespace', plural: 'identityconfigs' }],
+        ]);
+        assert.deepEqual(children, {
+            exposedAPIs: [{ metadata: { name: 'x' } }],
+            identityConfigs: [{ metadata: { name: 'x' } }],
+        });
     });
 });

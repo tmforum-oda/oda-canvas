@@ -470,7 +470,7 @@ Then('I can query the {string} spec version of the {string} component', {timeout
  *
  * @param {string} releaseName - The release name of the package to be uninstalled.
  */
-Given('the release {string} is not installed', async function (releaseName) {
+Given('the release {string} is not installed', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (releaseName) {
   await packageManagerUtils.uninstallPackage(releaseName, NAMESPACE)
 });
 
@@ -479,7 +479,7 @@ Given('the release {string} is not installed', async function (releaseName) {
  *
  * @param {string} releaseName - The release name of the package to be uninstalled.
  */
-Given('the release {string} is uninstalled', async function (releaseName) {
+Given('the release {string} is uninstalled', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (releaseName) {
   await packageManagerUtils.uninstallPackage(releaseName, NAMESPACE)
 });
 
@@ -488,7 +488,7 @@ Given('the release {string} is uninstalled', async function (releaseName) {
  *
  * @param {string} releaseName - The release name to uninstall.
  */
-Given('I uninstall the release {string}', async function (releaseName) {
+Given('I uninstall the release {string}', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (releaseName) {
   console.log(`Uninstalling release '${releaseName}'...`);
   await packageManagerUtils.uninstallPackage(releaseName, NAMESPACE);
 });
@@ -499,7 +499,7 @@ Given('I uninstall the release {string}', async function (releaseName) {
  * @param {string} releaseName - The release name to uninstall.
  * @param {string} namespace - The name of the namespace.
  */
-Given('I uninstall the release {string} from namespace {string}', async function (releaseName, namespace) {
+Given('I uninstall the release {string} from namespace {string}', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (releaseName, namespace) {
   console.log(`Uninstalling release '${releaseName}' from namespace '${namespace}'...`);
   await packageManagerUtils.uninstallPackage(releaseName, namespace);
 });
@@ -633,7 +633,7 @@ Before(async function (scenario) {
  * Optionally Uninstall the package associated with the release name and namespace.
  * Optionally Log the Canvas controller
  */
-After(async function (scenario) {
+After({timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (scenario) {
   
   if (CLEANUP_PACKAGE) {
     await packageManagerUtils.uninstallPackage(  global.currentReleaseName, NAMESPACE)   
