@@ -60,11 +60,11 @@ mcp = FastMCP(name="ODACanvas", version="1.0.0")
 
 @mcp.tool()
 async def resource_get(
-    resource_id: str = None,
-    fields: str = None,
-    offset: int = None,
-    limit: int = None,
-    filter: dict = None,
+    resource_id: Optional[str] = None,
+    fields: Optional[str] = None,
+    offset: Optional[int] = None,
+    limit: Optional[int] = None,
+    filter: Optional[dict] = None,
 ) -> dict:
     """Retrieve resource information from the TM Forum Resource Inventory Management API.
 
@@ -107,8 +107,8 @@ async def resource_get(
 
 @mcp.tool()
 async def search_component_repositories(
-    search_term: str = None,
-    repository: str = None
+    search_term: Optional[str] = None,
+    repository: Optional[str] = None
 ) -> dict:
     """Search for component helm charts in configured repositories.
     
@@ -148,7 +148,7 @@ async def search_component_repositories(
 
 @mcp.tool()
 async def list_component_releases(
-    namespace: str = None
+    namespace: Optional[str] = None
 ) -> dict:
     """List installed Component releases (installed components).
     
@@ -188,9 +188,9 @@ async def list_component_releases(
 async def install_component(
     release_name: str,
     chart_name: str,
-    chart_version: str = None,
+    chart_version: Optional[str] = None,
     namespace: str = "components",
-    values: dict = None,
+    values: Optional[dict] = None,
     repository: str = "oda-components"
 ) -> dict:
     """Install a Helm chart as an ODA Component.
@@ -242,11 +242,11 @@ async def install_component(
 @mcp.tool()
 async def upgrade_component(
     release_name: str,
-    chart_name: str = None,
-    chart_version: str = None,
-    namespace: str = None,
-    values: dict = None,
-    repository: str = None
+    chart_name: Optional[str] = None,
+    chart_version: Optional[str] = None,
+    namespace: Optional[str] = None,
+    values: Optional[dict] = None,
+    repository: Optional[str] = None
 ) -> dict:
     """Upgrade an existing Helm release (ODA Component).
     
@@ -377,8 +377,8 @@ async def get_component_release_status(
 @mcp.tool()
 async def helm_manage_repositories(
     action: str,
-    repository_name: str = None,
-    repository_url: str = None
+    repository_name: Optional[str] = None,
+    repository_url: Optional[str] = None
 ) -> dict:
     """Manage Helm repositories for ODA Components.
     
