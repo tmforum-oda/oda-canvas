@@ -3877,6 +3877,17 @@ entries:
   carbon-management-operator:
   - apiVersion: v2
     appVersion: v1
+    created: "2026-12-26T12:15:32.486197794Z"
+    description: A helm chart to deploy the TMFOP011 Carbon Management operator on
+      ODA Canvas
+    digest: ad0f153b9d812c799172b0ca671b3ce2b230c93cec3e2a730bfdbec2f83fbb16
+    name: carbon-management-operator
+    type: application
+    urls:
+    - https://github.com/tmforum-oda/oda-canvas/releases/download/carbon-management-operator-1.0.2/carbon-management-operator-1.0.2.tgz
+    version: 1.0.2
+  - apiVersion: v2
+    appVersion: v1
     created: "2026-11-20T09:37:30.428488615Z"
     description: A helm chart to deploy the TMFOP011 Carbon Management operator on
       ODA Canvas
@@ -5020,4 +5031,4 @@ entries:
     urls:
     - https://github.com/tmforum-oda/oda-canvas/releases/download/secretsmanagement-operator-0.1.2/secretsmanagement-operator-0.1.2.tgz
     version: 0.1.2
-generated: "2026-12-23T15:43:35.77789435Z"
+generated: "2026-12-26T12:15:32.486593582Z"
