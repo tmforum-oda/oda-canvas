@@ -645,7 +645,9 @@ const resourceInventoryUtils = {
   },
 
   /**
-   * Function that creates an AvailabilityPolicy custom resource
+   * Function that creates an AvailabilityPolicy custom resource.
+   * A policy with the same name is reused, unless it is being deleted: then the function waits until it is gone
+   * and creates a new one.
    * @param    {String} policyName        Name of the policy
    * @param    {String} inNamespace       Namespace where to create the policy
    * @param    {Object} spec              Policy specification
@@ -667,13 +669,13 @@ const resourceInventoryUtils = {
           'availabilitypolicies',
           policyName
         );
-        if (existing) {
-          // Policy already exists, just return it
+        if (!existing.body.metadata.deletionTimestamp) {
           return existing.body;
         }
       } catch (getError) {
         // Policy doesn't exist, proceed to create it
       }
+      await this.waitForAvailabilityPolicyDeleted(policyName, inNamespace);
       
       const policy = {
         apiVersion: 'availability.oda.tmforum.org/v1alpha1',
@@ -694,11 +696,6 @@ const resourceInventoryUtils = {
       )
       return response.body
     } catch (error) {
-      // Silently handle 409 Conflict errors (policy already exists)
-      if (error.response && error.response.statusCode === 409) {
-        return null;
-      }
-      
       // For webhook validation tests, throw the error with the validation message
       if (error.response && error.response.statusCode >= 400 && error.response.statusCode < 500) {
         const errorMessage = error.response.body && error.response.body.message 
@@ -737,50 +734,36 @@ const resourceInventoryUtils = {
   },
 
   /**
-   * Function that updates an AvailabilityPolicy custom resource
+   * Function that updates fields in the spec of an AvailabilityPolicy custom resource.
+   * It sends a merge patch without a resourceVersion, so it doesn't conflict with the operator, which adds a
+   * finalizer and updates the status shortly after the policy is created.
    * @param    {String} policyName        Name of the policy to update
    * @param    {String} inNamespace       Namespace where the policy is located
-   * @param    {Object} spec              The new spec for the policy
+   * @param    {Object} specChanges       The spec fields to change; other fields keep their value
+   * @return   {Object}                   The updated policy object
    */
-  updateAvailabilityPolicy: async function (policyName, inNamespace, spec) {
+  updateAvailabilityPolicy: async function (policyName, inNamespace, specChanges) {
     try {
       const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
-      
-      // Get the existing policy first
-      const existingPolicy = await k8sCustomApi.getNamespacedCustomObject(
-        'availability.oda.tmforum.org',
-        'v1alpha1',
-        inNamespace,
-        'availabilitypolicies',
-        policyName
-      );
-      
-      // Update the spec
-      const updatedPolicy = {
-        ...existingPolicy.body,
-        spec: spec
-      };
-
-      const response = await k8sCustomApi.replaceNamespacedCustomObject(
+      const response = await k8sCustomApi.patchNamespacedCustomObject(
         'availability.oda.tmforum.org',
         'v1alpha1',
         inNamespace,
         'availabilitypolicies',
         policyName,
-        updatedPolicy
+        { spec: specChanges },
+        undefined,
+        undefined,
+        undefined,
+        { headers: { 'Content-Type': 'application/merge-patch+json' } }
       )
       return response.body
     } catch (error) {
-      // For webhook validation tests, throw the error with the validation message
-      if (error.response && error.response.statusCode >= 400 && error.response.statusCode < 500) {
-        const errorMessage = error.response.body && error.response.body.message 
-          ? error.response.body.message
-          : error.message;
-        throw new Error(errorMessage);
-      }
-      
-      console.error(`Failed to update AvailabilityPolicy ${policyName} in namespace ${inNamespace}:`, error.message);
-      return null;
+      // Throw the message of the API server or the webhook, which says why the update failed
+      const errorMessage = error.response && error.response.body && error.response.body.message
+        ? error.response.body.message
+        : error.message;
+      throw new Error(errorMessage);
     }
   },
 
@@ -805,6 +788,36 @@ const resourceInventoryUtils = {
       }
       // Ignore 404 errors (policy already deleted)
     }
+  },
+
+  /**
+   * Function that waits until an AvailabilityPolicy is gone. A deleted policy stays until the operator removes
+   * its finalizer.
+   * @param    {String} policyName        Name of the policy
+   * @param    {String} inNamespace       Namespace where the policy is located
+   * @param    {Number} timeoutMs         How long to wait before throwing an error
+   */
+  waitForAvailabilityPolicyDeleted: async function (policyName, inNamespace, timeoutMs = 15000) {
+    const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      try {
+        await k8sCustomApi.getNamespacedCustomObject(
+          'availability.oda.tmforum.org',
+          'v1alpha1',
+          inNamespace,
+          'availabilitypolicies',
+          policyName
+        );
+      } catch (error) {
+        if (error.response && error.response.statusCode === 404) {
+          return;
+        }
+        throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    throw new Error(`AvailabilityPolicy ${policyName} in namespace ${inNamespace} was not deleted within ${timeoutMs}ms`);
   },
 
   /**
@@ -881,29 +894,6 @@ const resourceInventoryUtils = {
       
       // If both methods fail, just log and continue (don't break the test)
       console.warn(`Warning: Could not scale deployment ${deploymentName}, continuing with test...`);
-    }
-  },
-
-  /**
-   * Function that deletes an availability policy
-   * @param    {String} policyName        Name of the policy
-   * @param    {String} inNamespace       Namespace where the policy should be deleted
-   */
-  deleteAvailabilityPolicy: async function (policyName, inNamespace) {
-    try {
-      const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
-      await k8sCustomApi.deleteNamespacedCustomObject(
-        'oda.tmforum.org',
-        'v1alpha1',
-        inNamespace,
-        'availabilitypolicies',
-        policyName
-      )
-    } catch (error) {
-      if (error.response && error.response.statusCode !== 404) {
-        throw error
-      }
-      // Ignore 404 errors (policy already deleted)
     }
   }
 }
