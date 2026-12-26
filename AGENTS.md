@@ -38,7 +38,8 @@ The ODA Canvas implements a modular architecture with independent operators:
 - Create tests for all new functionality
 - Follow the code-of-conduct and contribution guidelines in CONTRIBUTING.md
 - Document design decisions in the Architecture Decision Log
-- Use GitHub issues for tracking work
+- Start every contribution with a GitHub issue, and link the pull request to it
+- Follow "Before you open a pull request" below for every pull request
 
 ## Don't
 
@@ -46,6 +47,32 @@ The ODA Canvas implements a modular architecture with independent operators:
 - Do not add new CRD fields without updating the webhook conversion logic
 - Do not write BDD steps that reference specific operator implementations
 - Do not modify CRD schemas without considering backward compatibility across all served versions
+
+## Before you open a pull request
+
+These rules apply to every pull request, including those written by an AI agent. The full rules are in
+[CONTRIBUTING.md](CONTRIBUTING.md#what-makes-a-good-pull-request). Read them before you open a pull request or write
+its description. A pull request is *trivial* only if all it changes is documentation, comments, typos or version
+numbers.
+
+1. **Link the issue.** Every contribution starts with an issue. Search the existing issues first. If there is none,
+   draft one and ask the user before you open it. Put `Closes #<issue>` or `Part of #<issue>` in the description.
+   Never open a public issue for a security vulnerability; tell the user to follow CONTRIBUTING.md instead.
+2. **Keep it reviewable by a human.** Cover one subject, with no unrelated changes or reformatting. If a reviewer can't
+   read the whole diff carefully in one sitting, propose to the user how to split it. List any generated files. Ask the
+   user to read the diff before they request a review.
+3. **Point to the highest risks.** List the parts that most need a careful review, highest risk first, with the file
+   and function, what could go wrong, and how it was tested.
+4. **Analyse the cyclomatic complexity**, unless the pull request is trivial. Measure the changed source files before
+   and after with a tool, and never estimate the numbers. Simplify any function that you add with a complexity over 10,
+   or take further over 10, or explain why not.
+5. **Update the BDD tests**, unless the pull request is trivial. Every change in behaviour includes its feature and
+   scenario changes in the same pull request. If behaviour doesn't change, say so and name the features that cover the
+   code.
+6. **Use the template.** Fill in every section of `.github/pull_request_template.md`. GitHub doesn't add it to pull
+   requests opened with the API, or with `gh pr create --body`, so copy its headings into the description yourself.
+
+Report only tests and measurements that you ran. If you couldn't run something, say so in the description.
 
 ## Development Commands
 
@@ -252,7 +279,8 @@ Always check version compatibility when working with CRDs and webhook conversion
 - `Observability-design.md`: Observability design patterns
 - `charts/canvas-oda/values.yaml`: Main Canvas configuration
 - `source/operators/requirements.txt`: Python operator dependencies
-- `CONTRIBUTING.md`: Contribution guidelines and code of conduct
+- `CONTRIBUTING.md`: Contribution guidelines, including the rules for pull requests
+- `.github/pull_request_template.md`: The sections that every pull request description needs
 
 ## Safety and Permissions
 
