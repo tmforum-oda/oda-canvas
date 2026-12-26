@@ -318,7 +318,7 @@ def set_status_condition(
         conditions.append(condition)
 
 
-@kopf.on.delete('oda.tmforum.org', 'v1alpha1', 'CarbonManagements')
+@kopf.on.delete('oda.tmforum.org', 'v1alpha1', 'carbonmanagements')
 async def delete_carbon_management(
     name: str,
     namespace: str,
