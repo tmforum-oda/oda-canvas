@@ -1,0 +1,18 @@
+apiVersion: oda.tmforum.org/v1
+kind: ExposedAPI
+metadata:
+  name: {{.Release.Name}}-{{.Values.component.name}}-promotionmanagement-v4
+  labels:
+    oda.tmforum.org/componentName: {{.Release.Name}}-{{.Values.component.name}}
+spec:
+  name: promotionmanagement
+  segment: coreFunction
+  apiType: openapi
+  specification:
+    url: "https://raw.githubusercontent.com/tmforum-apis/TMF671_Promotion/master/TMF671-Promotion-v4.0.0.swagger.json"
+    version: v4
+  implementation: {{.Release.Name}}-promgmtapi
+  path: /{{.Release.Name}}-{{.Values.component.name}}/tmf-api/promotionManagement/v4
+  developerUI: /{{.Release.Name}}-{{.Values.component.name}}/tmf-api/promotionManagement/v4/docs
+  port: 8080
+  {{- include "productcatalog.gatewayConfiguration" . | nindent 2 }}
