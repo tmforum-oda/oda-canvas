@@ -21,8 +21,8 @@ global:
   hookImages:
     # Both point to the project's kubectl image (baseimages/kubectl-curl). Keep
     # its kubectl version within one minor version of the Kubernetes version CI tests
-    kubectl: tmforumodacanvas/baseimage-kubectl-curl:1.35.8-issue721
-    kubectlCurl: tmforumodacanvas/baseimage-kubectl-curl:1.35.8-issue721
+    kubectl: tmforumodacanvas/baseimage-kubectl-curl:1.35.8
+    kubectlCurl: tmforumodacanvas/baseimage-kubectl-curl:1.35.8
     busybox: busybox:1.35
 
 preqrequisitechecks:
