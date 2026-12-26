@@ -1,6 +1,6 @@
 FROM alpine/curl
 
-ARG KUBERNETES_RELEASE=v1.30.5
+ARG KUBERNETES_RELEASE=v1.35.8
 ARG TARGETPLATFORM=linux/amd64
 
 RUN apk add --no-cache jq
