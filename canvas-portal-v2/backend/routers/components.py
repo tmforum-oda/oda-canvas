@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Query
 from auth.middleware import get_current_user
 from auth.models import AuthUser
-from k8s.resources.components import list_components, get_component, list_components_in_namespace
+from k8s.resources.components import list_components, get_component, list_components_in_namespace, split_api_versions
 from k8s.resources.pods import list_pods_for_component
 from k8s.resources.events import get_events_for_resource
 from models.component import ComponentResponse
@@ -98,7 +98,8 @@ def get_component_apis(
         if not function_spec:
             return []
         apis = []
-        for exposed in function_spec.get("exposedAPIs", []):
+        exposed_apis = function_spec.get("exposedAPIs") or []
+        for exposed in (version for api in exposed_apis for version in split_api_versions(api)):
             api_name = exposed.get("name", "")
             st = api_status.get(api_name, {}) or {}
             ready_val = st.get("ready", exposed.get("ready"))
