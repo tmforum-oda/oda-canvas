@@ -29,17 +29,16 @@ The TMF639 Resource Inventory Management API provides read-only access to inform
 This server includes comprehensive Helm integration providing the following capabilities:
 
 ### Helm Tools Available
-- **helm_search_charts**: Search for Helm charts in configured repositories
-- **helm_list_releases**: List installed Helm releases (ODA Components)
-- **helm_install_chart**: Install a Helm chart as an ODA Component
-- **helm_upgrade_release**: Upgrade an existing Helm release
-- **helm_uninstall_release**: Uninstall a Helm release (remove ODA Component)
-- **helm_get_release_status**: Get detailed status of a Helm release
+- **search_component_repositories**: Search for Helm charts in configured repositories
+- **list_component_releases**: List installed Helm releases (ODA Components)
+- **install_component**: Install a Helm chart as an ODA Component
+- **upgrade_component**: Upgrade an existing Helm release
+- **uninstall_component**: Uninstall a Helm release (remove ODA Component)
+- **get_component_release_status**: Get detailed status of a Helm release
 - **helm_manage_repositories**: Manage Helm repositories
-- **helm_install_tmforum_component**: Install TM Forum ODA Components from reference repository
 
 ### TM Forum ODA Repository
-Pre-configured with the official TM Forum ODA reference components repository:
+When the server starts, it adds the official TM Forum ODA reference components repository to Helm:
 - **Repository URL**: https://tmforum-oda.github.io/reference-example-components
 - **Repository Name**: oda-components
 
@@ -252,90 +251,78 @@ await resource_get({offset: 0, limit: 10})
 
 ### Helm Tools for ODA Components
 
-#### `helm_search_charts`
+If Helm fails to install, upgrade or uninstall a component, get its status, or add, update or remove a repository, the tool returns an `error` message.
+
+#### `search_component_repositories`
 Search for Helm charts in configured repositories.
 
 **Parameters:**
-- `search_term`: Search term (e.g., "productcatalog", "component")
-- `repository` (optional): Specific repository to search
-- `version` (optional): Chart version filter
-- `app_version` (optional): Application version filter
+- `search_term` (optional): Search term (e.g., "productcatalog", "component")
+- `repository` (optional): Specific repository to search (default: all)
 
-#### `helm_list_releases`
+#### `list_component_releases`
 List installed Helm releases (ODA Components).
 
 **Parameters:**
-- `namespace` (optional): Kubernetes namespace filter
-- `status_filter` (optional): Release status filter (deployed, failed, etc.)
-- `chart_filter` (optional): Chart name filter
+- `namespace` (optional): Kubernetes namespace (default: components)
 
-#### `helm_install_chart`
+#### `install_component`
 Install a Helm chart as an ODA Component.
 
 **Parameters:**
 - `release_name`: Name for the release
-- `chart_reference`: Chart reference (repo/chart or URL)
-- `namespace` (optional): Target namespace (default: components)
+- `chart_name`: Name of the chart to install
+- `chart_version` (optional): Chart version to install (default: latest)
+- `namespace` (optional): Target namespace, created if it doesn't exist (default: components)
 - `values` (optional): Values to override (JSON object)
-- `version` (optional): Chart version to install
-- `create_namespace` (optional): Create namespace if it doesn't exist
+- `repository` (optional): Repository to install from (default: oda-components)
 
-#### `helm_upgrade_release`
+#### `upgrade_component`
 Upgrade an existing Helm release.
 
 **Parameters:**
 - `release_name`: Name of the release to upgrade
-- `chart_reference` (optional): New chart reference
-- `namespace` (optional): Release namespace
-- `values` (optional): Values to override
-- `version` (optional): Chart version
+- `chart_name`: Name of the chart to upgrade to (usually the installed chart)
+- `chart_version` (optional): Chart version to upgrade to (default: latest)
+- `namespace` (optional): Release namespace (default: components)
+- `values` (optional): Values to override (JSON object)
+- `repository` (optional): Repository to upgrade from (default: oda-components, unless `chart_name` already includes a repository, path or URL)
 
-#### `helm_uninstall_release`
+#### `uninstall_component`
 Uninstall a Helm release (remove ODA Component).
 
 **Parameters:**
 - `release_name`: Name of the release to uninstall
-- `namespace` (optional): Release namespace
-- `keep_history` (optional): Keep release history after uninstall
+- `namespace` (optional): Release namespace (default: components)
 
-#### `helm_get_release_status`
+#### `get_component_release_status`
 Get detailed status of a Helm release.
 
 **Parameters:**
 - `release_name`: Name of the release
-- `namespace` (optional): Release namespace
+- `namespace` (optional): Release namespace (default: components)
 
 #### `helm_manage_repositories`
 Manage Helm repositories.
 
 **Parameters:**
 - `action`: Action to perform ("add", "update", "remove", "list")
-- `repo_name` (optional): Repository name (required for add/remove)
-- `repo_url` (optional): Repository URL (required for add)
-
-#### `helm_install_tmforum_component`
-Install a TM Forum ODA Component from the reference repository.
-
-**Parameters:**
-- `component_name`: Name of the TM Forum component (e.g., "productcatalogmanagement")
-- `release_name` (optional): Custom release name
-- `namespace` (optional): Target namespace
-- `values` (optional): Custom values to override
-- `version` (optional): Component version
+- `repository_name` (optional): Repository name (required for add/remove)
+- `repository_url` (optional): Repository URL (required for add)
 
 **Example usage:**
 ```javascript
 // Search for TM Forum components
-await helm_search_charts({search_term: "productcatalog"})
+await search_component_repositories({search_term: "productcatalog"})
 
 // Install a TM Forum component
-await helm_install_tmforum_component({
-  component_name: "productcatalogmanagement",
-  namespace: "components"
+await install_component({
+  release_name: "my-catalog",
+  chart_name: "productcatalog"
 })
 
 // List all installed components
-await helm_list_releases()
+await list_component_releases()
 ```
 
 ### Integration Verification
