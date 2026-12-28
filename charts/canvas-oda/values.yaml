@@ -439,8 +439,8 @@ pdb-management-operator:
 
 oda-webhook:
   image: tmforumodacanvas/compcrdwebhook
-  version: 1.0.3
-  prereleaseSuffix:
+  version: 1.0.4
+  prereleaseSuffix: issue756
   imagePullPolicy: IfNotPresent
  
 # -----------------------------------------------------------------------------

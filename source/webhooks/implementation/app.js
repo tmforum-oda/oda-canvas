@@ -353,6 +353,72 @@ Example response:
             // ****************************************************
             // downgrade newer versions to the older versions
             // ****************************************************
+            // This must stay the first downgrade step: the next step reduces each specification entry to its url,
+            // which removes the per-version fields (path, port, implementation, apiType, ...) held in specification[0].
+            if (apiVersion.mapOldToNew(["v1"], ["v1beta4", "v1beta3", "v1beta2"])) {
+              //
+              // --- DOWNGRADE v1 → v1beta4/3/2 FOR coreFunction and supporting functions ---
+              // Pull per-version fields out of specification[0] back into API root.
+              //
+              console.log("Reverting v1 specification[] structure for coreFunction and supporting function APIs");
+
+              const segments = ["coreFunction", "managementFunction", "securityFunction"];
+
+              segments.forEach(segment => {
+                const func = objectsArray[key].spec[segment];
+                if (!func) return;
+
+                // ----- EXPOSED APIs -----
+                if (func.exposedAPIs) {
+                  Object.keys(func.exposedAPIs).forEach(apiKey => {
+                    const api = func.exposedAPIs[apiKey];
+                    if (!Array.isArray(api.specification) || api.specification.length === 0) return;
+
+                    const specObj = api.specification[0];
+                    const propsToRestore = [
+                      "path",
+                      "port",
+                      "implementation",
+                      "developerUI",
+                      "resources",
+                      "apiType",
+                      "apiSDO",
+                      "gatewayConfiguration"
+                    ];
+
+                    propsToRestore.forEach(p => {
+                      if (specObj[p] !== undefined) {
+                        api[p] = specObj[p];
+                        delete specObj[p];
+                      }
+                    });
+                  });
+                }
+
+                // ----- DEPENDENT APIs -----
+                if (func.dependentAPIs) {
+                  Object.keys(func.dependentAPIs).forEach(apiKey => {
+                    const dep = func.dependentAPIs[apiKey];
+                    if (!Array.isArray(dep.specification) || dep.specification.length === 0) return;
+
+                    const specObj = dep.specification[0];
+                    const propsToRestore = [
+                      "apiType",
+                      "resources",
+                      "apiSDO"
+                    ];
+
+                    propsToRestore.forEach(p => {
+                      if (specObj[p] !== undefined) {
+                        dep[p] = specObj[p];
+                        delete specObj[p];
+                      }
+                    })
+                  });
+                }
+              })
+            }
+
             // move the properties from componentMetadata,  
             // remove apiSDO,  
             // move the  gatewayConfiguration to the exposedAPI root level for each exposedAPI,
@@ -415,16 +481,25 @@ Example response:
                   }
                   // change specification object array to an array of strings with just the url for exposedAPI and dependentAPIs
                   console.log("Change specification object array to an array of strings with just the url");
+                  // The url is optional in v1 (an MCP API has none), so leave out entries without one, and the specification if none are left.
                   if (objectsArray[key].spec[segment].exposedAPIs[api].specification) {
-                    for (var i = 0; i < objectsArray[key].spec[segment].exposedAPIs[api].specification.length; i++) {
-                      objectsArray[key].spec[segment].exposedAPIs[api].specification[i] = objectsArray[key].spec[segment].exposedAPIs[api].specification[i].url;
+                    const urls = objectsArray[key].spec[segment].exposedAPIs[api].specification.map(spec => spec.url).filter(url => url);
+                    if (urls.length > 0) {
+                      objectsArray[key].spec[segment].exposedAPIs[api].specification = urls;
+                    } else {
+                      delete objectsArray[key].spec[segment].exposedAPIs[api].specification;
                     }
                   }
                 }
                 for (api in objectsArray[key].spec[segment].dependentAPIs) {                 
                   if (objectsArray[key].spec[segment].dependentAPIs) {
                     if (objectsArray[key].spec[segment].dependentAPIs[api].specification) {
-                      objectsArray[key].spec[segment].dependentAPIs[api].specification = objectsArray[key].spec[segment].dependentAPIs[api].specification[0].url;
+                      const specWithUrl = objectsArray[key].spec[segment].dependentAPIs[api].specification.find(spec => spec.url);
+                      if (specWithUrl) {
+                        objectsArray[key].spec[segment].dependentAPIs[api].specification = specWithUrl.url;
+                      } else {
+                        delete objectsArray[key].spec[segment].dependentAPIs[api].specification;
+                      }
                     }
                   }
                 }                
@@ -507,70 +582,6 @@ Example response:
               }    
             }   
 
-            if (apiVersion.mapOldToNew(["v1"], ["v1beta4", "v1beta3", "v1beta2"])) {
-              //
-              // --- DOWNGRADE v1 → v1beta4/3/2 FOR coreFunction and supporting functions ---
-              // Pull per-version fields out of specification[0] back into API root.
-              //
-              console.log("Reverting v1 specification[] structure for coreFunction and supporting function APIs");
-
-              const segments = ["coreFunction", "managementFunction", "securityFunction"];
-
-              segments.forEach(segment => {
-                const func = objectsArray[key].spec[segment];
-                if (!func) return;
-
-                // ----- EXPOSED APIs -----
-                if (func.exposedAPIs) {
-                  Object.keys(func.exposedAPIs).forEach(apiKey => {
-                    const api = func.exposedAPIs[apiKey];
-                    if (!Array.isArray(api.specification) || api.specification.length === 0) return;
-
-                    const specObj = api.specification[0];
-                    const propsToRestore = [
-                      "path",
-                      "port",
-                      "implementation",
-                      "developerUI",
-                      "resources",
-                      "apiType",
-                      "apiSDO",
-                      "gatewayConfiguration"
-                    ];
-
-                    propsToRestore.forEach(p => {
-                      if (specObj[p] !== undefined) {
-                        api[p] = specObj[p];
-                        delete specObj[p];
-                      }
-                    });
-                  });
-                }
-
-                // ----- DEPENDENT APIs -----
-                if (func.dependentAPIs) {
-                  Object.keys(func.dependentAPIs).forEach(apiKey => {
-                    const dep = func.dependentAPIs[apiKey];
-                    if (!Array.isArray(dep.specification) || dep.specification.length === 0) return;
-
-                    const specObj = dep.specification[0];
-                    const propsToRestore = [
-                      "apiType",
-                      "resources",
-                      "apiSDO"
-                    ];
-
-                    propsToRestore.forEach(p => {
-                      if (specObj[p] !== undefined) {
-                        dep[p] = specObj[p];
-                        delete specObj[p];
-                      }
-                    })
-                  });
-                }
-              })
-            }
-            
             objectsArray[key].apiVersion = desiredAPIVersion;
           }
       

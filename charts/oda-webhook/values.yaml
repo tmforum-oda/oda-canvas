@@ -2,7 +2,7 @@
 # Declare variables to be passed into your templates.
 
 image: tmforumodacanvas/compcrdwebhook
-version: 1.0.3
-prereleaseSuffix:
+version: 1.0.4
+prereleaseSuffix: issue756
 imagePullPolicy: IfNotPresent
 

@@ -499,6 +499,132 @@
 				}
 			},
 			"response": []
+		},
+		{
+			"name": "POST test (conversion from v1 to v1beta3, fields in specification)",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code is 200\", function () {",
+							"  pm.response.to.have.status(200);",
+							"});",
+							"pm.test(\"Result is success\", function () {",
+							"  pm.expect(pm.response.json().response.result.status).to.eql(\"Success\");",
+							"});",
+							"const spec = () => pm.response.json().response.convertedObjects[0].spec;",
+							"pm.test(\"fields held in specification[0] move to the API root\", function () {",
+							"  const api = spec().coreFunction.exposedAPIs[0];",
+							"  pm.expect(api.path).to.eql(\"/r1-productcatalogmanagement/tmf-api/productCatalogManagement/v4\");",
+							"  pm.expect(api.port).to.eql(8080);",
+							"  pm.expect(api.implementation).to.eql(\"r1-prodcatapi\");",
+							"  pm.expect(api.apiType).to.eql(\"openapi\");",
+							"  pm.expect(api.rateLimit).to.eql({ enabled: true, limit: \"1000\" });",
+							"  pm.expect(api.specification).to.eql(['https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json', 'https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/main/TMF620-Product_Catalog_Management-v5.0.0.oas.yaml']);",
+							"});",
+							"pm.test(\"an API without a specification url converts, without a specification\", function () {",
+							"  const api = spec().coreFunction.exposedAPIs[1];",
+							"  pm.expect(api).to.eql({ name: \"productcatalogmcp\", path: \"/r1-productcatalogmanagement/mcp\", port: 8080, implementation: \"r1-prodcatmcp\", apiType: \"mcp\" });",
+							"});",
+							"pm.test(\"dependent APIs keep their type, with and without a url\", function () {",
+							"  const deps = spec().coreFunction.dependentAPIs;",
+							"  pm.expect(deps[0]).to.eql({ name: \"downstreamproductcatalog\", apiType: \"openapi\", specification: \"https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json\" });",
+							"  pm.expect(deps[1]).to.eql({ name: \"nospecurl\", apiType: \"mcp\" });",
+							"});"
+						],
+						"type": "text/javascript",
+						"packages": {}
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"kind\": \"ConversionReview\",\n  \"apiVersion\": \"apiextensions.k8s.io/v1\",\n  \"request\": {\n    \"uid\": \"756\",\n    \"desiredAPIVersion\": \"oda.tmforum.org/v1beta3\",\n    \"objects\": [\n      {\n        \"apiVersion\": \"oda.tmforum.org/v1\",\n        \"kind\": \"Component\",\n        \"metadata\": {\n          \"name\": \"r1-productcatalogmanagement\",\n          \"namespace\": \"components\"\n        },\n        \"spec\": {\n          \"componentMetadata\": {\n            \"id\": \"TMFC001\",\n            \"name\": \"productcatalogmanagement\",\n            \"version\": \"0.0.1\",\n            \"functionalBlock\": \"CoreCommerce\"\n          },\n          \"coreFunction\": {\n            \"exposedAPIs\": [\n              {\n                \"name\": \"productcatalogmanagement\",\n                \"specification\": [\n                  {\n                    \"url\": \"https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json\",\n                    \"apiType\": \"openapi\",\n                    \"implementation\": \"r1-prodcatapi\",\n                    \"path\": \"/r1-productcatalogmanagement/tmf-api/productCatalogManagement/v4\",\n                    \"port\": 8080,\n                    \"gatewayConfiguration\": {\n                      \"rateLimit\": {\n                        \"enabled\": true,\n                        \"limit\": \"1000\"\n                      }\n                    }\n                  },\n                  {\n                    \"url\": \"https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/main/TMF620-Product_Catalog_Management-v5.0.0.oas.yaml\",\n                    \"apiType\": \"openapi\",\n                    \"implementation\": \"r1-prodcatapiv5\",\n                    \"path\": \"/r1-productcatalogmanagement/tmf-api/productCatalogManagement/v5\",\n                    \"port\": 8080\n                  }\n                ]\n              },\n              {\n                \"name\": \"productcatalogmcp\",\n                \"specification\": [\n                  {\n                    \"apiType\": \"mcp\",\n                    \"implementation\": \"r1-prodcatmcp\",\n                    \"path\": \"/r1-productcatalogmanagement/mcp\",\n                    \"port\": 8080\n                  }\n                ]\n              }\n            ],\n            \"dependentAPIs\": [\n              {\n                \"name\": \"downstreamproductcatalog\",\n                \"specification\": [\n                  {\n                    \"url\": \"https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json\",\n                    \"apiType\": \"openapi\"\n                  }\n                ]\n              },\n              {\n                \"name\": \"nospecurl\",\n                \"specification\": [\n                  {\n                    \"apiType\": \"mcp\"\n                  }\n                ]\n              }\n            ]\n          },\n          \"eventNotification\": {\n            \"publishedEvents\": [],\n            \"subscribedEvents\": []\n          },\n          \"managementFunction\": {\n            \"exposedAPIs\": [\n              {\n                \"name\": \"metrics\",\n                \"apiType\": \"prometheus\",\n                \"implementation\": \"r1-sm\",\n                \"path\": \"/r1-productcatalogmanagement/metrics\",\n                \"port\": 4000\n              }\n            ]\n          },\n          \"securityFunction\": {\n            \"canvasSystemRole\": \"Admin\",\n            \"exposedAPIs\": []\n          }\n        }\n      }\n    ]\n  }\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "http://{{hostname}}/",
+					"protocol": "http",
+					"host": [
+						"{{hostname}}"
+					],
+					"path": [
+						""
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "POST test (conversion from v1 to v1beta2, fields in specification)",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code is 200\", function () {",
+							"  pm.response.to.have.status(200);",
+							"});",
+							"pm.test(\"Result is success\", function () {",
+							"  pm.expect(pm.response.json().response.result.status).to.eql(\"Success\");",
+							"});",
+							"const spec = () => pm.response.json().response.convertedObjects[0].spec;",
+							"pm.test(\"fields held in specification[0] move to the API root\", function () {",
+							"  const api = spec().coreFunction.exposedAPIs[0];",
+							"  pm.expect(api.path).to.eql(\"/r1-productcatalogmanagement/tmf-api/productCatalogManagement/v4\");",
+							"  pm.expect(api.port).to.eql(8080);",
+							"  pm.expect(api.implementation).to.eql(\"r1-prodcatapi\");",
+							"  pm.expect(api.apitype).to.eql(\"openapi\");",
+							"  pm.expect(api.rateLimit).to.eql({ enabled: true, limit: \"1000\" });",
+							"  pm.expect(api.specification).to.eql('https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json');",
+							"});",
+							"pm.test(\"an API without a specification url converts, without a specification\", function () {",
+							"  const api = spec().coreFunction.exposedAPIs[1];",
+							"  pm.expect(api).to.eql({ name: \"productcatalogmcp\", path: \"/r1-productcatalogmanagement/mcp\", port: 8080, implementation: \"r1-prodcatmcp\", apitype: \"mcp\" });",
+							"});",
+							"pm.test(\"dependent APIs keep their type, with and without a url\", function () {",
+							"  const deps = spec().coreFunction.dependentAPIs;",
+							"  pm.expect(deps[0]).to.eql({ name: \"downstreamproductcatalog\", apiType: \"openapi\", specification: \"https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json\" });",
+							"  pm.expect(deps[1]).to.eql({ name: \"nospecurl\", apiType: \"mcp\" });",
+							"});"
+						],
+						"type": "text/javascript",
+						"packages": {}
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"kind\": \"ConversionReview\",\n  \"apiVersion\": \"apiextensions.k8s.io/v1\",\n  \"request\": {\n    \"uid\": \"756\",\n    \"desiredAPIVersion\": \"oda.tmforum.org/v1beta2\",\n    \"objects\": [\n      {\n        \"apiVersion\": \"oda.tmforum.org/v1\",\n        \"kind\": \"Component\",\n        \"metadata\": {\n          \"name\": \"r1-productcatalogmanagement\",\n          \"namespace\": \"components\"\n        },\n        \"spec\": {\n          \"componentMetadata\": {\n            \"id\": \"TMFC001\",\n            \"name\": \"productcatalogmanagement\",\n            \"version\": \"0.0.1\",\n            \"functionalBlock\": \"CoreCommerce\"\n          },\n          \"coreFunction\": {\n            \"exposedAPIs\": [\n              {\n                \"name\": \"productcatalogmanagement\",\n                \"specification\": [\n                  {\n                    \"url\": \"https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json\",\n                    \"apiType\": \"openapi\",\n                    \"implementation\": \"r1-prodcatapi\",\n                    \"path\": \"/r1-productcatalogmanagement/tmf-api/productCatalogManagement/v4\",\n                    \"port\": 8080,\n                    \"gatewayConfiguration\": {\n                      \"rateLimit\": {\n                        \"enabled\": true,\n                        \"limit\": \"1000\"\n                      }\n                    }\n                  },\n                  {\n                    \"url\": \"https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/main/TMF620-Product_Catalog_Management-v5.0.0.oas.yaml\",\n                    \"apiType\": \"openapi\",\n                    \"implementation\": \"r1-prodcatapiv5\",\n                    \"path\": \"/r1-productcatalogmanagement/tmf-api/productCatalogManagement/v5\",\n                    \"port\": 8080\n                  }\n                ]\n              },\n              {\n                \"name\": \"productcatalogmcp\",\n                \"specification\": [\n                  {\n                    \"apiType\": \"mcp\",\n                    \"implementation\": \"r1-prodcatmcp\",\n                    \"path\": \"/r1-productcatalogmanagement/mcp\",\n                    \"port\": 8080\n                  }\n                ]\n              }\n            ],\n            \"dependentAPIs\": [\n              {\n                \"name\": \"downstreamproductcatalog\",\n                \"specification\": [\n                  {\n                    \"url\": \"https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json\",\n                    \"apiType\": \"openapi\"\n                  }\n                ]\n              },\n              {\n                \"name\": \"nospecurl\",\n                \"specification\": [\n                  {\n                    \"apiType\": \"mcp\"\n                  }\n                ]\n              }\n            ]\n          },\n          \"eventNotification\": {\n            \"publishedEvents\": [],\n            \"subscribedEvents\": []\n          },\n          \"managementFunction\": {\n            \"exposedAPIs\": [\n              {\n                \"name\": \"metrics\",\n                \"apiType\": \"prometheus\",\n                \"implementation\": \"r1-sm\",\n                \"path\": \"/r1-productcatalogmanagement/metrics\",\n                \"port\": 4000\n              }\n            ]\n          },\n          \"securityFunction\": {\n            \"canvasSystemRole\": \"Admin\",\n            \"exposedAPIs\": []\n          }\n        }\n      }\n    ]\n  }\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "http://{{hostname}}/",
+					"protocol": "http",
+					"host": [
+						"{{hostname}}"
+					],
+					"path": [
+						""
+					]
+				}
+			},
+			"response": []
 		}
 	]
 }
