@@ -66,6 +66,23 @@ spec:
     port: 8080
 ```
 
+## Identity settings for the component
+
+When the operator has created the client of a component, it writes a ConfigMap `<component>-identity` in the component's namespace. It tells the component how to use the identity platform, so that the component needs no configuration that is specific to one. The credentials of the client are in the Secret `<component>-secret`, which the [Credentials Management](../TMFOP004-Credentials-Management/README.md) operator creates. Kubernetes removes the ConfigMap together with the `IdentityConfig`.
+
+| Key | Value | With Keycloak | With Microsoft Entra ID |
+|---|---|---|---|
+| `issuer` | Accepted `iss` claims of access tokens, separated with commas | `https://<host>/realms/odari` | `https://login.microsoftonline.com/<tenant id>/v2.0` |
+| `discovery_url` | Optional. The OpenID Connect discovery document, if it is not at `<issuer>/.well-known/openid-configuration` | | |
+| `jwks_uri` | Optional. Where the public keys are, if the discovery document gives no address that works in the cluster | in-cluster address | |
+| `token_endpoint` | Optional. Where to get tokens, in the same case | in-cluster address | |
+| `client_id` | The client of the component | `<component>` | `<application id>` |
+| `audience` | The value that the `aud` claim must contain | `<component>` | `<application id>` |
+| `roles_claim` | The claim with the roles of the caller. Dots lead into nested claims, and `{clientId}` stands for `client_id` | `resource_access.{clientId}.roles` | `roles` |
+| `scope` | Optional. The scope to ask for to call this component, if the platform needs one | | `api://<application id>/.default` |
+
+A component mounts the ConfigMap as an **optional** volume and reads it when it needs it, because the operator creates it after the pods have started. Only the Keycloak operator writes it at present.
+
 ## Sequence Diagrams
 
 See [UC005-Configure-Clients-and-Roles](../../../usecase-library/UC005-Configure-Clients-and-Roles.md) for details of the Identity Management System use case.

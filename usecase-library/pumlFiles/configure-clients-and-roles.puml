@@ -18,6 +18,12 @@ note right
     All the roles and permissions are associated with a client.
 end note
 
+identityOperator -> ComponentImplementation: Write ConfigMap with identity settings
+note right
+    How to use the client: accepted issuers, addresses of the
+    keys and the token endpoint, audience, and roles claim.
+end note
+
 ComponentImplementation -> SecretStore: Read ClientID and secret
 note right
     Populating the ClientID and secret from the identity platform is

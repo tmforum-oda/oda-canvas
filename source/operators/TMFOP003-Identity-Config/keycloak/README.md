@@ -18,6 +18,12 @@ The identity config operator consists of two modules, both written in Python. Th
 ![Sequence diagram](sequenceDiagrams/securitySequenceKeycloakDetailed.png)
 
 
+When it has created the `Client`, the first module also writes the [identity settings](../README.md#identity-settings-for-the-component) for the component to a ConfigMap. Two values of the Helm chart decide what is in it:
+
+* `configmap.kccomponentbase` is the address where components reach Keycloak. It defaults to the Keycloak service of the Canvas.
+* `configmap.publicissuers` is the `iss` claim of tokens that callers fetch at another address, such as `https://keycloak.example.com/auth/realms/odari`. Keycloak names the address where a token was fetched as its issuer, so components refuse the tokens of those callers without it.
+
+
 **Notes**
 
 Keycloak setup

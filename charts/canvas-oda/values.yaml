@@ -186,8 +186,8 @@ identityconfig-operator-keycloak:
   deployment:
     operatrorName: identityconfig-operator-keycloak
     idkopImage: tmforumodacanvas/identityconfig-operator-keycloak
-    idkopVersion: 2.0.0
-    idkopPrereleaseSuffix: 
+    idkopVersion: 2.1.0
+    idkopPrereleaseSuffix: issue763
     imagePullPolicy: IfNotPresent
     istioGateway: true
     idlistkeyImage: tmforumodacanvas/identity-listener-keycloak
@@ -205,6 +205,10 @@ identityconfig-operator-keycloak:
   configmap:
     #kcbase: http://canvas-keycloak-headless.canvas.svc.cluster.local:8083/auth  # trying to parameterise this in the configmap
     kcrealm: odari
+    # -- Address where components reach Keycloak, for the ConfigMap that tells each component how to use the identity platform. Defaults to the Keycloak service of this release
+    kccomponentbase: ""
+    # -- The "iss" claim of tokens that callers fetch at another address than kccomponentbase, for example https://keycloak.example.com/auth/realms/odari. Separate several with commas
+    publicissuers: ""
     # -- Log level [python] (https://docs.python.org/3/library/logging.html
     loglevel: '20'
       

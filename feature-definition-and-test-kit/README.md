@@ -50,6 +50,7 @@ The list below shows the features organized by use case, with their current test
 - ✅ [F001 - Apply Standard Defined Role to Canvas Admin client](features/UC005-F001-Bootstrap-Apply-Standard-Defined-Role-to-Canvas-Admin-client.feature)
 - ✅ [F002 - Add Permission Specification Sets in Component to Identity Platform](features/UC005-F002-Bootstrap-Add-Permission-Specification-Sets-in-Component-to-Identity-Platform.feature)
 - ✅ [F003 - Add Static Roles From Component to Identity Platform](features/UC005-F003-Bootstrap-Add-Static-Roles-From-Component-to-Identity-Platform.feature)
+- ⏳ [F004 - Tell Component How To Use Identity Platform](features/UC005-F004-Bootstrap-Tell-Component-How-To-Use-Identity-Platform.feature)
 
 ### UC007 - Dependent APIs
 

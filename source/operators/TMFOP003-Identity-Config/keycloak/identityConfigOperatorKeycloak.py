@@ -2,6 +2,7 @@ import kopf
 import logging
 import os
 import requests
+from identitySettings import identity_settings, write_configmap
 from keycloakUtils import Keycloak
 from log_wrapper import LogWrapper, logwrapper
 from kubernetes.client.rest import ApiException
@@ -136,6 +137,9 @@ username = os.environ.get("KEYCLOAK_USER")
 password = os.environ.get("KEYCLOAK_PASSWORD")
 kcBaseURL = os.environ.get("KEYCLOAK_BASE")
 kcRealm = os.environ.get("KEYCLOAK_REALM")
+# the address where components reach Keycloak, and the issuers of tokens that are fetched elsewhere
+kcComponentBaseURL = os.environ.get("KEYCLOAK_COMPONENT_BASE") or kcBaseURL
+kcPublicIssuers = os.environ.get("KEYCLOAK_PUBLIC_ISSUERS", "")
 
 canvassystem_client = "canvassystem"
 
@@ -223,6 +227,19 @@ def identityConfig(
         client = client_list[name]
         canvassystem_client_id = client_list[canvassystem_client]
         logw.info(f"Client {name} retrieved")
+
+    try:  # to tell the component how to use its client
+        write_configmap(
+            body, namespace, name,
+            identity_settings(name, kcComponentBaseURL, kcRealm, kcPublicIssuers),
+        )
+    except RuntimeError as e:
+        logw.error(f"Could not write the identity settings of {name}", str(e))
+        raise kopf.TemporaryError(
+            "Could not write the identity settings of the component. Will retry.", delay=10
+        )
+    else:
+        logw.info(f"Identity settings of {name} written")
 
     try:  # to create the bootstrap role and add it to the canvassystem client
         canvassystem_role = spec["canvasSystemRole"]

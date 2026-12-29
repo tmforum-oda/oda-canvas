@@ -266,6 +266,22 @@ const resourceInventoryUtils = {
   },
 
   /**
+  * Function that returns what the Canvas told a component about the identity platform
+  * @param    {String} inComponentName        Name of the component instance
+  * @param    {String} inNamespace            Namespace where the component instance is running
+  * @return   {Object}         The settings by name, or null if there are none
+  */
+  getIdentitySettings: async function (inComponentName, inNamespace) {
+    const k8sCoreApi = kc.makeApiClient(k8s.CoreV1Api)
+    try {
+      return (await k8sCoreApi.readNamespacedConfigMap(inComponentName + '-identity', inNamespace)).body.data
+    } catch (error) {
+      if (error.response && error.response.statusCode === 404) return null
+      throw error
+    }
+  },
+
+  /**
   * Function that returns the custom Component resource of a specific version, given Component Name
   * @param    {String} inComponentName        Name of the API that is requested
   * @param    {String} inComponentVersion     Version of the component spec that is requested
