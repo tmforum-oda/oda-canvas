@@ -150,8 +150,8 @@ const packageManagerUtils = {
 
   /**
    * Uninstall a specified package using the helm uninstall command. It waits until the release's
-   * resources have been deleted, so that the next install doesn't meet resources of the same name
-   * that are still being deleted.
+   * resources have been deleted: the Canvas keeps a Component until its sub-resources have been
+   * cleaned up, and a Component with the same name can't be installed until then.
    *  
    * @param {string} releaseName - The name of the release to uninstall.
    * @param {string} namespace - The namespace of the release to uninstall.

@@ -1,0 +1,14 @@
+apiVersion: oda.tmforum.org/v1
+kind: ExposedAPI
+metadata:
+  name: {{.Release.Name}}-{{.Values.component.name}}-metrics
+  labels:
+    oda.tmforum.org/componentName: {{.Release.Name}}-{{.Values.component.name}}
+spec:
+  name: metrics
+  segment: managementFunction
+  apiType: prometheus
+  implementation: {{.Release.Name}}-{{.Values.component.name}}-sm
+  path: /{{.Release.Name}}-{{.Values.component.name}}/metrics
+  port: 4000
+  {{- include "productcatalog.gatewayConfiguration" . | nindent 2 }}

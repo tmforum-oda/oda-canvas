@@ -425,6 +425,35 @@ const resourceInventoryUtils = {
   },
 
   /**
+   * Function that lists the sub-resources (ExposedAPIs, DependentAPIs, IdentityConfigs and
+   * SecretsManagements) labelled with oda.tmforum.org/componentName for a component
+   * @param    {String} inComponentName   Name of the component instance
+   * @param    {String} inNamespace       Namespace where the component instance is running
+   * @return   {Object[]}                 The sub-resources, of every kind
+   */
+  getComponentSubResources: async function (inComponentName, inNamespace) {
+    const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
+    const labelSelector = 'oda.tmforum.org/componentName=' + inComponentName
+    const plurals = [EXPOSED_APIS_PLURAL, DEPENDENT_APIS_PLURAL, 'identityconfigs', 'secretsmanagements']
+    const subResources = []
+    for (const plural of plurals) {
+      const resp = await k8sCustomApi.listNamespacedCustomObject(GROUP, VERSION, inNamespace, plural, undefined, undefined, undefined, labelSelector)
+      subResources.push(...(resp?.body?.items || []))
+    }
+    return subResources
+  },
+
+  /**
+   * Function that deletes a Component resource, with Kubernetes' default (background) cascading
+   * @param    {String} inComponentName   Name of the component instance
+   * @param    {String} inNamespace       Namespace where the component instance is running
+   */
+  deleteComponentResource: async function (inComponentName, inNamespace) {
+    const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
+    await k8sCustomApi.deleteNamespacedCustomObject(GROUP, VERSION, inNamespace, COMPONENTS_PLURAL, inComponentName)
+  },
+
+  /**
    * Function that lists what is left of a Helm release in a namespace: the Components, Pods and
    * PersistentVolumeClaims whose names start with '<release name>-'
    * @param    {String} inReleaseName     Release name of the component instance

@@ -1,0 +1,14 @@
+apiVersion: oda.tmforum.org/v1
+kind: DependentAPI
+metadata:
+  name: {{.Release.Name}}-{{.Values.component.name}}-{{.Values.component.dependentAPIs.dependencyName}}-v4
+  labels:
+    oda.tmforum.org/componentName: {{.Release.Name}}-{{.Values.component.name}}
+spec:
+  name: {{.Values.component.dependentAPIs.dependencyName}}
+  segment: coreFunction
+  apiType: openapi
+  id: TMF620
+  specification:
+    url: https://raw.githubusercontent.com/tmforum-apis/TMF620_ProductCatalog/master/TMF620-ProductCatalog-v4.0.0.swagger.json
+    version: v4

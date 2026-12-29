@@ -509,3 +509,19 @@ Then('the client {string} should be removed from the Identity Platform', async f
     throw error;
   }
 });
+/**
+ * Wait until the identity platform has a client with the given name, and assert that it appears
+ * within COMPONENT_DEPLOY_TIMEOUT. The Canvas creates a client for each component's IdentityConfig.
+ *
+ * @param {string} clientName - The name of the client, which is the name of the component.
+ */
+Then('I should see the {string} client in the Identity Platform', {timeout: COMPONENT_DEPLOY_TIMEOUT + 5000}, async function (clientName) {
+  const startTime = performance.now();
+  let clientExists = await identityManagerUtils.clientExists(clientName);
+  while (!clientExists) {
+    assert.ok(performance.now() - startTime < COMPONENT_DEPLOY_TIMEOUT, `The client '${clientName}' should be created in the Identity Platform within ${COMPONENT_DEPLOY_TIMEOUT} milliseconds`);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    clientExists = await identityManagerUtils.clientExists(clientName);
+  }
+  console.log(`✅ Client '${clientName}' exists in the Identity Platform`);
+});

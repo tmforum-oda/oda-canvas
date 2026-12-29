@@ -53,6 +53,9 @@ The sections of the test file follow this order:
 | Spec changes | Resources removed from the Component spec are deleted, and an unchanged spec deletes nothing |
 | Secrets management | The SecretsManagement resource is created and deleted with its entry in the Component spec |
 | Reinstalling a component | Children left over from an earlier Component with the same name are waited for, not reused. |
+| Sub-resources packaged separately | Components whose ExposedAPIs, IdentityConfig and so on are separate files in the Helm chart |
+| Adopting sub-resources | Separately packaged sub-resources get the Component as an owner, once |
+| Deleting a Component | The status is `Deleting`, and the Component stays until all its children are gone |
 
 ### What they don't test
 

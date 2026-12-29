@@ -755,3 +755,101 @@ When('I install the {string} package with release name {string}', async function
     throw error;
   }
 });
+
+/**
+ * The status entries in which earlier Canvas versions kept a copy of the status of a Component's
+ * sub-resources. Each sub-resource now reports its own status, so the Component status holds only
+ * its overall deployment status and the number of pending optional DependentAPIs (issue #725).
+ */
+const SUB_RESOURCE_STATUS_KEYS = [
+  'coreAPIs', 'managementAPIs', 'securityAPIs',
+  'coreDependentAPIs', 'managementDependentAPIs', 'securityDependentAPIs',
+  'securitySecretsManagement', 'identityConfig',
+  'publishedEvents', 'subscribedEvents'
+];
+
+/**
+ * Check that the status of a Component holds its overall deployment status and no copy of the
+ * status of its sub-resources (ExposedAPIs, DependentAPIs, IdentityConfig, SecretsManagement,
+ * events), which report their own status.
+ *
+ * @param {string} componentName - The name of the Component.
+ */
+Then('the {string} component status should not repeat the status of its sub-resources', async function (componentName) {
+  const namespace = global.namespace || NAMESPACE;
+  const componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+  assert.ok(componentResource, `The '${componentName}' component should exist in namespace '${namespace}'`);
+
+  const status = componentResource.status || {};
+  const deploymentStatus = status['summary/status'] && status['summary/status'].deployment_status;
+  assert.ok(deploymentStatus, `The '${componentName}' component status should have a summary/status.deployment_status`);
+
+  const repeated = SUB_RESOURCE_STATUS_KEYS.filter(key => Object.prototype.hasOwnProperty.call(status, key));
+  assert.deepStrictEqual(repeated, [], `The '${componentName}' component status should not repeat the status of its sub-resources, but has: ${repeated.join(', ')}`);
+});
+
+/**
+ * Wait until every sub-resource labelled for a Component (ExposedAPIs, DependentAPIs, IdentityConfig,
+ * SecretsManagement) has an owner reference to the Component, including those packaged separately in
+ * the component's package. The owner reference lets Kubernetes delete them with the Component.
+ *
+ * @param {string} componentName - The name of the Component.
+ */
+Then('the sub-resources of the {string} component should be owned by the component', {timeout: COMPONENT_DEPLOY_TIMEOUT + TIMEOUT_BUFFER}, async function (componentName) {
+  const namespace = global.namespace || NAMESPACE;
+  const startTime = performance.now();
+  let notOwned = null;
+  let subResources = [];
+  while (notOwned === null || notOwned.length > 0) {
+    if (notOwned !== null) {
+      assert.ok(performance.now() - startTime < COMPONENT_DEPLOY_TIMEOUT, `The sub-resources of the '${componentName}' component should be owned by it within ${COMPONENT_DEPLOY_TIMEOUT} milliseconds, but these are not: ${notOwned.join(', ')}`);
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+    const componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+    assert.ok(componentResource, `The '${componentName}' component should exist in namespace '${namespace}'`);
+    subResources = await resourceInventoryUtils.getComponentSubResources(componentName, namespace);
+    notOwned = subResources
+      .filter(resource => !(resource.metadata.ownerReferences || []).some(owner => owner.kind === 'Component' && owner.uid === componentResource.metadata.uid))
+      .map(resource => `${resource.kind}/${resource.metadata.name}`);
+  }
+  assert.ok(subResources.length > 0, `The '${componentName}' component should have sub-resources`);
+  console.log(`✅ ${subResources.length} sub-resources are owned by the '${componentName}' component`);
+});
+
+/**
+ * Delete a Component resource directly, without uninstalling its package.
+ *
+ * @param {string} componentName - The name of the Component.
+ */
+When('I delete the {string} component', async function (componentName) {
+  const namespace = global.namespace || NAMESPACE;
+  await resourceInventoryUtils.deleteComponentResource(componentName, namespace);
+});
+
+/**
+ * Watch a Component that is being deleted until it has gone. Assert that while it remains its
+ * deployment status becomes the given status, and that by the time it has gone none of its
+ * sub-resources (ExposedAPIs, DependentAPIs, IdentityConfig, SecretsManagement) is left: the
+ * Component is removed only once its clean-up is complete.
+ *
+ * @param {string} componentName - The name of the Component.
+ * @param {string} deploymentStatus - The deployment status expected while it is being deleted.
+ */
+Then('the {string} component should have a deployment status of {string} until its sub-resources are deleted', {timeout : UNINSTALL_TIMEOUT + TIMEOUT_BUFFER}, async function (componentName, deploymentStatus) {
+  const namespace = global.namespace || NAMESPACE;
+  const startTime = performance.now();
+  const seenStatuses = new Set();
+  let componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+  while (componentResource) {
+    assert.ok(performance.now() - startTime < UNINSTALL_TIMEOUT, `The '${componentName}' component should be deleted within ${UNINSTALL_TIMEOUT} milliseconds`);
+    const status = componentResource.status?.['summary/status']?.deployment_status;
+    if (status) seenStatuses.add(status);
+    await new Promise(resolve => setTimeout(resolve, 250));
+    componentResource = await resourceInventoryUtils.getComponentResource(componentName, namespace);
+  }
+  const remaining = (await resourceInventoryUtils.getComponentSubResources(componentName, namespace))
+    .map(resource => `${resource.kind}/${resource.metadata.name}`);
+  assert.deepStrictEqual(remaining, [], `The '${componentName}' component should be removed only after its sub-resources, but these remain: ${remaining.join(', ')}`);
+  assert.ok(seenStatuses.has(deploymentStatus), `The '${componentName}' component should have a deployment status of '${deploymentStatus}' while it was being deleted, but had: ${[...seenStatuses].join(', ')}`);
+  console.log(`✅ The '${componentName}' component was '${deploymentStatus}' and was removed after its sub-resources`);
+});
