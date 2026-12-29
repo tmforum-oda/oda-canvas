@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 HELM_COMMAND_DELAY = 2.0  # seconds
 DEFAULT_HELM_REPO_NAME = "oda-components"
 DEFAULT_HELM_REPO_URL = "https://tmforum-oda.github.io/reference-example-components"
+DEFAULT_NAMESPACE = "components"
 
 
 class HelmReleaseStatus(Enum):
@@ -187,6 +188,36 @@ class HelmAPI:
                 "error": str(e),
                 "repository": repository,
                 "repo_url": repo_url
+            }
+
+    async def remove_repository(self, repository: str) -> Dict[str, Any]:
+        """
+        Remove a Helm repository.
+        
+        Args:
+            repository: Name of the repository
+            
+        Returns:
+            Dictionary with operation result
+        """
+        try:
+            await self._execute_helm_command(["repo", "remove", repository])
+            
+            message = f"Successfully removed repository '{repository}'"
+            self.logger.info(message)
+            return {
+                "success": True,
+                "message": message,
+                "repository": repository,
+                "action": "removed"
+            }
+            
+        except HelmAPIError as e:
+            self.logger.error(f"Failed to remove repository '{repository}': {e}")
+            return {
+                "success": False,
+                "error": str(e),
+                "repository": repository
             }
 
     async def update_repositories(self, repository: Optional[str] = None) -> Dict[str, Any]:

@@ -9,10 +9,12 @@
 # - --port=8000 or MCP_PORT=8000 (default port is 8000)
 
 # logging and system imports
+import asyncio
 import logging
 import os
 import sys
 import argparse
+import threading
 from pathlib import Path
 
 # MCP Server imports
@@ -26,7 +28,13 @@ import uvicorn
 from resource_inventory_api import get_resource
 
 # Import Helm API functionality
-from helm_api import HelmAPI, HelmAPIError
+from helm_api import (
+    DEFAULT_HELM_REPO_NAME,
+    DEFAULT_NAMESPACE,
+    HelmAPI,
+    HelmAPIError,
+    setup_tmforum_oda_repo,
+)
 
 # Additional imports for Helm operations
 import json
@@ -105,6 +113,15 @@ async def resource_get(
 # These tools provide Helm chart management capabilities for TM Forum ODA Components
 
 
+def _raise_on_failure(result: Dict[str, Any]) -> None:
+    """Raise HelmAPIError if a HelmAPI result reports a failure.
+
+    HelmAPI catches Helm errors and returns "success": False, so each tool has to check the result.
+    """
+    if not result["success"]:
+        raise HelmAPIError(result["error"])
+
+
 @mcp.tool()
 async def search_component_repositories(
     search_term: Optional[str] = None,
@@ -156,12 +173,13 @@ async def list_component_releases(
     deployed ODA Components in the canvas environment.
     
     Args:
-        namespace: Kubernetes namespace to list releases from
+        namespace: Kubernetes namespace to list releases from (default: components)
         
     Returns:
         A dictionary containing the list of releases or error information.
     """    
-    logger.info(f"MCP Tool - Listing Helm releases in namespace: {namespace or 'components'}")
+    namespace = namespace or DEFAULT_NAMESPACE
+    logger.info(f"MCP Tool - Listing Helm releases in namespace: {namespace}")
     
     try:
         helm = HelmAPI()
@@ -176,7 +194,7 @@ async def list_component_releases(
         return {
             "releases": [vars(release) if hasattr(release, '__dict__') else release for release in releases],
             "count": len(releases),
-            "namespace": namespace or "components"
+            "namespace": namespace
         }
         
     except HelmAPIError as e:
@@ -223,6 +241,7 @@ async def install_component(
             values=values,
             repository=repository
         )
+        _raise_on_failure(result)
         logger.info(f"Helm API - install_chart completed successfully for release: {release_name}")
         
         return {
@@ -242,7 +261,7 @@ async def install_component(
 @mcp.tool()
 async def upgrade_component(
     release_name: str,
-    chart_name: Optional[str] = None,
+    chart_name: str,
     chart_version: Optional[str] = None,
     namespace: Optional[str] = None,
     values: Optional[dict] = None,
@@ -255,15 +274,19 @@ async def upgrade_component(
     
     Args:
         release_name: Name of the existing release to upgrade
-        chart_name: Chart name (if changing from current chart)
+        chart_name: Name of the chart to upgrade to (usually the installed chart)
         chart_version: New version to upgrade to
-        namespace: Kubernetes namespace of the release
+        namespace: Kubernetes namespace of the release (default: components)
         values: Dictionary of values to override
-        repository: Repository to upgrade from (default: oda-components)
+        repository: Repository to upgrade from (default: oda-components, unless
+            chart_name already includes a repository, path or URL)
         
     Returns:
         A dictionary containing upgrade results or error information.
     """    
+    namespace = namespace or DEFAULT_NAMESPACE
+    if not repository and "/" not in chart_name:
+        repository = DEFAULT_HELM_REPO_NAME
     logger.info(f"MCP Tool - Upgrading Helm release {release_name}")
     
     try:
@@ -278,13 +301,14 @@ async def upgrade_component(
             values=values,
             repository=repository
         )
+        _raise_on_failure(result)
         logger.info(f"Helm API - upgrade_release completed successfully for release: {release_name}")
         
         return {
             "status": "success",
             "release_name": release_name,
             "chart_version": chart_version,
-            "namespace": namespace or "components",
+            "namespace": namespace,
             "output": result
         }
         
@@ -320,6 +344,7 @@ async def uninstall_component(
             release_name=release_name,
             namespace=namespace
         )
+        _raise_on_failure(result)
         logger.info(f"Helm API - uninstall_release completed successfully for release: {release_name}")
         
         return {
@@ -351,7 +376,7 @@ async def get_component_release_status(
     Returns:
         A dictionary containing detailed release information or error.
     """    
-    print(f"MCP Tool - Getting status for Helm release {release_name}")
+    logger.info(f"MCP Tool - Getting status for Helm release {release_name}")
     
     try:
         helm = HelmAPI()
@@ -361,6 +386,7 @@ async def get_component_release_status(
             release_name=release_name,
             namespace=namespace
         )
+        _raise_on_failure(status)
         logger.info(f"Helm API - get_release_status completed successfully for release: {release_name}")
         
         return {
@@ -383,7 +409,7 @@ async def helm_manage_repositories(
     """Manage Helm repositories for ODA Components.
     
     This tool allows you to add, update, list, or remove Helm repositories.
-    The TM Forum ODA repository is automatically configured.
+    The TM Forum ODA repository (oda-components) is added when the server starts.
     
     Args:
         action: Action to perform (list, add, update, remove)
@@ -411,7 +437,7 @@ async def helm_manage_repositories(
                 return {"error": "Repository name and URL are required for add action"}
                 
             logger.info(f"Helm API - Calling add_repository with name: {repository_name}, url: {repository_url}")
-            await helm.add_repository(repository_name, repository_url)
+            _raise_on_failure(await helm.add_repository(repository_name, repository_url))
             logger.info(f"Helm API - add_repository completed successfully")
             return {
                 "action": "add",
@@ -421,7 +447,7 @@ async def helm_manage_repositories(
             }
         elif action == "update":
             logger.info("Helm API - Calling update_repositories")
-            await helm.update_repositories()
+            _raise_on_failure(await helm.update_repositories())
             logger.info("Helm API - update_repositories completed successfully")
             return {
                 "action": "update",
@@ -434,7 +460,7 @@ async def helm_manage_repositories(
                 return {"error": "Repository name is required for remove action"}
                 
             logger.info(f"Helm API - Calling remove_repository with name: {repository_name}")
-            await helm.remove_repository(repository_name)
+            _raise_on_failure(await helm.remove_repository(repository_name))
             logger.info(f"Helm API - remove_repository completed successfully")
             return {
                 "action": "remove",
@@ -968,9 +994,23 @@ def parse_args():
     return parser.parse_args()
 
 
+def add_default_repository():
+    """Add the TM Forum ODA Helm repository, so that components can be installed from it.
+
+    A failure is only logged, because the tools that don't use this repository still work.
+    """
+    try:
+        _raise_on_failure(asyncio.run(setup_tmforum_oda_repo(HelmAPI())))
+    except Exception as e:
+        logger.warning(f"Could not add the {DEFAULT_HELM_REPO_NAME} Helm repository: {e}")
+
+
 def main():
     """Main entry point for the ODACanvas MCP Server."""
     args = parse_args()
+
+    # Run in the background, so that a slow or unreachable repository doesn't delay startup
+    threading.Thread(target=add_default_repository, daemon=True).start()
     
     if args.transport == "stdio":
         logger.info("Starting ODACanvas MCP Server with stdio transport")
