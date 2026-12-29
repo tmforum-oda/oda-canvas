@@ -124,8 +124,8 @@ def log_all_registered_listeners():
     """
     if registered_listeners:
         logger.info(f"Currently registered listeners for {len(registered_listeners)} components:")
-        for component, listeners in registered_listeners.items():
-            for api_type, details in listeners.items():
+        for component, listeners in list(registered_listeners.items()):
+            for api_type, details in list(listeners.items()):
                 logger.info(f"  - Component: {component}, API: {api_type}, URL: {details['url']}, Registered: {details['registered_at']}")
     else:
         logger.info("No listeners currently registered")
