@@ -499,6 +499,114 @@
 				}
 			},
 			"response": []
+		},
+		{
+			"name": "POST test (conversion from v1 to v1beta3, API without specification url)",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code is 200\", function () {",
+							"  pm.response.to.have.status(200);",
+							"});",
+							"pm.test(\"Result is success\", function () {",
+							"  pm.expect(pm.response.json().response.result.status).to.eql(\"Success\");",
+							"});",
+							"pm.test(\"API without a specification url keeps its fields and has no specification\", function () {",
+							"  const api = pm.response.json().response.convertedObjects[0].spec.coreFunction.exposedAPIs[0];",
+							"  pm.expect(api).to.eql({name: \"servicecatalogmcp\", path: \"/sc1-servicecatalogmanagement/mcp\", port: 8080, implementation: \"sc1-svcatmcp\", apiType: \"mcp\"});",
+							"});",
+							"pm.test(\"API with a specification url keeps its fields and its gateway configuration\", function () {",
+							"  const api = pm.response.json().response.convertedObjects[0].spec.coreFunction.exposedAPIs[1];",
+							"  pm.expect(api).to.eql({name: \"servicecatalogmanagement\", path: \"/sc1-servicecatalogmanagement/tmf-api/v4\", port: 8081, implementation: \"sc1-svcatapi\", apiType: \"openapi\", specification: [\"https://example.com/TMF633.swagger.json\"], rateLimit: {enabled: true, limit: \"100\"}});",
+							"});",
+							"pm.test(\"dependentAPI keeps its apiType and specification\", function () {",
+							"  pm.expect(pm.response.json().response.convertedObjects[0].spec.coreFunction.dependentAPIs[0]).to.eql({name: \"party\", apiType: \"openapi\", specification: \"https://example.com/TMF632.swagger.json\"});",
+							"});"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"kind\": \"ConversionReview\",\n  \"apiVersion\": \"apiextensions.k8s.io/v1\",\n  \"request\": {\n    \"uid\": \"e8a2ecf6-ad89-489d-98ba-a262e2bbb248\",\n    \"desiredAPIVersion\": \"oda.tmforum.org/v1beta3\",\n    \"objects\": [\n      {\n        \"apiVersion\": \"oda.tmforum.org/v1\",\n        \"kind\": \"Component\",\n        \"metadata\": {\n          \"name\": \"sc1-servicecatalogmanagement\",\n          \"namespace\": \"components\"\n        },\n        \"spec\": {\n          \"componentMetadata\": {\n            \"id\": \"TMFC006\",\n            \"name\": \"servicecatalogmanagement\",\n            \"version\": \"1.0.0\"\n          },\n          \"coreFunction\": {\n            \"exposedAPIs\": [\n              {\n                \"name\": \"servicecatalogmcp\",\n                \"specification\": [\n                  {\n                    \"implementation\": \"sc1-svcatmcp\",\n                    \"apiType\": \"mcp\",\n                    \"path\": \"/sc1-servicecatalogmanagement/mcp\",\n                    \"port\": 8080\n                  }\n                ]\n              },\n              {\n                \"name\": \"servicecatalogmanagement\",\n                \"specification\": [\n                  {\n                    \"url\": \"https://example.com/TMF633.swagger.json\",\n                    \"implementation\": \"sc1-svcatapi\",\n                    \"apiType\": \"openapi\",\n                    \"path\": \"/sc1-servicecatalogmanagement/tmf-api/v4\",\n                    \"port\": 8081,\n                    \"gatewayConfiguration\": {\n                      \"rateLimit\": {\n                        \"enabled\": true,\n                        \"limit\": \"100\"\n                      }\n                    }\n                  }\n                ]\n              }\n            ],\n            \"dependentAPIs\": [\n              {\n                \"name\": \"party\",\n                \"specification\": [\n                  {\n                    \"url\": \"https://example.com/TMF632.swagger.json\",\n                    \"apiType\": \"openapi\"\n                  }\n                ]\n              }\n            ]\n          },\n          \"managementFunction\": {\n            \"exposedAPIs\": [],\n            \"dependentAPIs\": []\n          },\n          \"securityFunction\": {\n            \"canvasSystemRole\": \"Admin\",\n            \"exposedAPIs\": [],\n            \"dependentAPIs\": []\n          }\n        }\n      }\n    ]\n  }\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "http://{{hostname}}/",
+					"protocol": "http",
+					"host": [
+						"{{hostname}}"
+					],
+					"path": [
+						""
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "POST test (conversion from v1 to v1beta2, API without specification url)",
+			"event": [
+				{
+					"listen": "test",
+					"script": {
+						"exec": [
+							"pm.test(\"Status code is 200\", function () {",
+							"  pm.response.to.have.status(200);",
+							"});",
+							"pm.test(\"Result is success\", function () {",
+							"  pm.expect(pm.response.json().response.result.status).to.eql(\"Success\");",
+							"});",
+							"pm.test(\"API without a specification url keeps its fields and has no specification\", function () {",
+							"  const api = pm.response.json().response.convertedObjects[0].spec.coreFunction.exposedAPIs[0];",
+							"  pm.expect(api).to.eql({name: \"servicecatalogmcp\", path: \"/sc1-servicecatalogmanagement/mcp\", port: 8080, implementation: \"sc1-svcatmcp\", apitype: \"mcp\"});",
+							"});",
+							"pm.test(\"API with a specification url keeps its fields and its gateway configuration\", function () {",
+							"  const api = pm.response.json().response.convertedObjects[0].spec.coreFunction.exposedAPIs[1];",
+							"  pm.expect(api).to.eql({name: \"servicecatalogmanagement\", path: \"/sc1-servicecatalogmanagement/tmf-api/v4\", port: 8081, implementation: \"sc1-svcatapi\", apitype: \"openapi\", specification: \"https://example.com/TMF633.swagger.json\", rateLimit: {enabled: true, limit: \"100\"}});",
+							"});",
+							"pm.test(\"dependentAPI keeps its apiType and specification\", function () {",
+							"  pm.expect(pm.response.json().response.convertedObjects[0].spec.coreFunction.dependentAPIs[0]).to.eql({name: \"party\", apiType: \"openapi\", specification: \"https://example.com/TMF632.swagger.json\"});",
+							"});"
+						],
+						"type": "text/javascript"
+					}
+				}
+			],
+			"request": {
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\n  \"kind\": \"ConversionReview\",\n  \"apiVersion\": \"apiextensions.k8s.io/v1\",\n  \"request\": {\n    \"uid\": \"e8a2ecf6-ad89-489d-98ba-a262e2bbb248\",\n    \"desiredAPIVersion\": \"oda.tmforum.org/v1beta2\",\n    \"objects\": [\n      {\n        \"apiVersion\": \"oda.tmforum.org/v1\",\n        \"kind\": \"Component\",\n        \"metadata\": {\n          \"name\": \"sc1-servicecatalogmanagement\",\n          \"namespace\": \"components\"\n        },\n        \"spec\": {\n          \"componentMetadata\": {\n            \"id\": \"TMFC006\",\n            \"name\": \"servicecatalogmanagement\",\n            \"version\": \"1.0.0\"\n          },\n          \"coreFunction\": {\n            \"exposedAPIs\": [\n              {\n                \"name\": \"servicecatalogmcp\",\n                \"specification\": [\n                  {\n                    \"implementation\": \"sc1-svcatmcp\",\n                    \"apiType\": \"mcp\",\n                    \"path\": \"/sc1-servicecatalogmanagement/mcp\",\n                    \"port\": 8080\n                  }\n                ]\n              },\n              {\n                \"name\": \"servicecatalogmanagement\",\n                \"specification\": [\n                  {\n                    \"url\": \"https://example.com/TMF633.swagger.json\",\n                    \"implementation\": \"sc1-svcatapi\",\n                    \"apiType\": \"openapi\",\n                    \"path\": \"/sc1-servicecatalogmanagement/tmf-api/v4\",\n                    \"port\": 8081,\n                    \"gatewayConfiguration\": {\n                      \"rateLimit\": {\n                        \"enabled\": true,\n                        \"limit\": \"100\"\n                      }\n                    }\n                  }\n                ]\n              }\n            ],\n            \"dependentAPIs\": [\n              {\n                \"name\": \"party\",\n                \"specification\": [\n                  {\n                    \"url\": \"https://example.com/TMF632.swagger.json\",\n                    \"apiType\": \"openapi\"\n                  }\n                ]\n              }\n            ]\n          },\n          \"managementFunction\": {\n            \"exposedAPIs\": [],\n            \"dependentAPIs\": []\n          },\n          \"securityFunction\": {\n            \"canvasSystemRole\": \"Admin\",\n            \"exposedAPIs\": [],\n            \"dependentAPIs\": []\n          }\n        }\n      }\n    ]\n  }\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "http://{{hostname}}/",
+					"protocol": "http",
+					"host": [
+						"{{hostname}}"
+					],
+					"path": [
+						""
+					]
+				}
+			},
+			"response": []
 		}
 	]
 }
