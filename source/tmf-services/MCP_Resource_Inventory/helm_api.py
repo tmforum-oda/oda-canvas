@@ -259,7 +259,10 @@ class HelmAPI:
         List all Helm repositories.
         
         Returns:
-            List of HelmRepository objects
+            List of HelmRepository objects, empty if none are configured
+
+        Raises:
+            HelmAPIError: If Helm fails or its output can't be read
         """
         try:
             output = await self._execute_helm_command(["repo", "list", "-o", "json"])
@@ -276,10 +279,13 @@ class HelmAPI:
             
         except json.JSONDecodeError as e:
             self.logger.error(f"Failed to parse repositories JSON: {e}")
-            return []
+            raise HelmAPIError(f"Failed to parse repositories JSON: {e}") from e
         except HelmAPIError as e:
+            # Helm exits with an error when no repositories are configured
+            if "no repositories to show" in str(e):
+                return []
             self.logger.error(f"Failed to list repositories: {e}")
-            return []
+            raise
 
     async def search_charts(self, search_term: Optional[str] = None, repository: Optional[str] = None) -> List[Dict[str, Any]]:
         """
@@ -291,6 +297,9 @@ class HelmAPI:
             
         Returns:
             List of chart information
+
+        Raises:
+            HelmAPIError: If Helm fails or its output can't be read
         """
         try:
             # If search_term is None, search for all charts
@@ -315,10 +324,7 @@ class HelmAPI:
             
         except json.JSONDecodeError as e:
             self.logger.error(f"Failed to parse search results JSON: {e}")
-            return []
-        except HelmAPIError as e:
-            self.logger.error(f"Failed to search charts: {e}")
-            return []
+            raise HelmAPIError(f"Failed to parse search results JSON: {e}") from e
 
     async def list_releases(self, namespace: str = "components") -> List[HelmRelease]:
         """
@@ -329,6 +335,9 @@ class HelmAPI:
             
         Returns:
             List of HelmRelease objects
+
+        Raises:
+            HelmAPIError: If Helm fails or its output can't be read
         """
         try:
             output = await self._execute_helm_command(["list", "-o", "json", "-n", namespace])
@@ -353,10 +362,7 @@ class HelmAPI:
             
         except json.JSONDecodeError as e:
             self.logger.error(f"Failed to parse releases JSON: {e}")
-            return []
-        except HelmAPIError as e:
-            self.logger.error(f"Failed to list releases: {e}")
-            return []
+            raise HelmAPIError(f"Failed to parse releases JSON: {e}") from e
 
     async def install_chart(
         self,
