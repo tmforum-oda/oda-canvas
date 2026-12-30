@@ -13,6 +13,7 @@ const VERSION = "v1"
 const EXPOSED_APIS_PLURAL = "exposedapis"
 const DEPENDENT_APIS_PLURAL = "dependentapis"
 const COMPONENTS_PLURAL = "components"
+const IDENTITY_CONFIGS_PLURAL = "identityconfigs"
 
 
 const resourceInventoryUtils = {
@@ -278,6 +279,57 @@ const resourceInventoryUtils = {
     } catch (error) {
       if (error.response && error.response.statusCode === 404) return null
       throw error
+    }
+  },
+
+  /**
+  * Function that returns an IdentityConfig custom resource
+  * @param    {String} inName                 Name of the IdentityConfig
+  * @param    {String} inNamespace            Namespace of the IdentityConfig
+  * @return   {Object}         The resource, or null if it is not found
+  */
+  getIdentityConfig: async function (inName, inNamespace) {
+    const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
+    try {
+      return (await k8sCustomApi.getNamespacedCustomObject(GROUP, VERSION, inNamespace, IDENTITY_CONFIGS_PLURAL, inName)).body
+    } catch (error) {
+      if (error.response && error.response.statusCode === 404) return null
+      throw error
+    }
+  },
+
+  /**
+  * Function that creates an IdentityConfig custom resource
+  * @param    {String} inName                 Name of the IdentityConfig
+  * @param    {Object} inSpec                 Its specification
+  * @param    {String} inNamespace            Namespace where it should be created
+  * @return   {Object}         The resource that was created
+  */
+  createIdentityConfig: async function (inName, inSpec, inNamespace) {
+    const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
+    // A previous scenario may still be deleting a resource with the same name
+    for (let i = 0; i < 15 && await resourceInventoryUtils.getIdentityConfig(inName, inNamespace); i++) {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+    }
+    return (await k8sCustomApi.createNamespacedCustomObject(GROUP, VERSION, inNamespace, IDENTITY_CONFIGS_PLURAL, {
+      apiVersion: `${GROUP}/${VERSION}`,
+      kind: 'IdentityConfig',
+      metadata: { name: inName, namespace: inNamespace },
+      spec: inSpec
+    })).body
+  },
+
+  /**
+  * Function that deletes an IdentityConfig custom resource. It is no error if there is none.
+  * @param    {String} inName                 Name of the IdentityConfig
+  * @param    {String} inNamespace            Namespace of the IdentityConfig
+  */
+  deleteIdentityConfig: async function (inName, inNamespace) {
+    const k8sCustomApi = kc.makeApiClient(k8s.CustomObjectsApi)
+    try {
+      await k8sCustomApi.deleteNamespacedCustomObject(GROUP, VERSION, inNamespace, IDENTITY_CONFIGS_PLURAL, inName)
+    } catch (error) {
+      if (!error.response || error.response.statusCode !== 404) throw error
     }
   },
 

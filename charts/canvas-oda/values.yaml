@@ -188,8 +188,8 @@ identityconfig-operator-keycloak:
   deployment:
     operatrorName: identityconfig-operator-keycloak
     idkopImage: tmforumodacanvas/identityconfig-operator-keycloak
-    idkopVersion: 2.1.0
-    idkopPrereleaseSuffix: issue763
+    idkopVersion: 2.2.0
+    idkopPrereleaseSuffix: issue770
     imagePullPolicy: IfNotPresent
     istioGateway: true
     idlistkeyImage: tmforumodacanvas/identity-listener-keycloak
