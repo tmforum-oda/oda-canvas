@@ -433,7 +433,7 @@ function buildExposedApiTree(record: ExposedAPI): ResourceTreeNode {
   const bindings = getBindings(record)
 
   return {
-    label: `ExposedAPI (${record.apiVersion || 'oda.tmforum.org/v1beta3'})`,
+    label: `ExposedAPI (${record.apiVersion || 'oda.tmforum.org/v1'})`,
     details: [
       `name: ${record.name}`,
       `namespace: ${record.namespace}`,

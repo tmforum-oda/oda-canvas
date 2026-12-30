@@ -119,7 +119,7 @@ export default function ComponentDetailBody({ namespace, name, onClose }: Compon
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {groupApis.map((api) => (
             <div
-              key={api.name}
+              key={`${api.name}-${api.path}`}
               style={{
                 background: colors.surfaceSubtle,
                 border: `1px solid ${colors.border}`,
