@@ -139,9 +139,7 @@ kcBaseURL = os.environ.get("KEYCLOAK_BASE")
 kcRealm = os.environ.get("KEYCLOAK_REALM")
 # the issuer URL where components reach the identity provider, and the issuers of tokens that are
 # fetched at other addresses. An operator for another identity provider has the same two settings
-identityProviderIssuer = (
-    os.environ.get("IDENTITY_PROVIDER_ISSUER") or f"{kcBaseURL}/realms/{kcRealm}"
-)
+identityProviderIssuer = os.environ["IDENTITY_PROVIDER_ISSUER"]
 identityProviderAdditionalIssuers = os.environ.get("IDENTITY_PROVIDER_ADDITIONAL_ISSUERS", "")
 
 canvassystem_client = "canvassystem"

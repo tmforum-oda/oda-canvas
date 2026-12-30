@@ -86,7 +86,7 @@ The operator needs two settings for this. They are the same for an operator for 
 
 | Helm value | Environment variable | What it is |
 |---|---|---|
-| `identityprovider.issuer` | `IDENTITY_PROVIDER_ISSUER` | The issuer URL of the identity provider, at the address where components reach it. Defaults to the identity provider that the Canvas installs |
+| `identityprovider.issuer` | `IDENTITY_PROVIDER_ISSUER` | The issuer URL of the identity provider, at the address where components reach it. The default is the identity provider that the Canvas installs. The Keycloak operator also takes the realm from it |
 | `identityprovider.additionalissuers` | `IDENTITY_PROVIDER_ADDITIONAL_ISSUERS` | Other values that components accept in the `iss` claim, for tokens that callers fetch at another address, such as a public host name |
 
 ## Sequence Diagrams

@@ -1,3 +1,9 @@
+{{- $issuer := tpl (required "identityprovider.issuer needs a value" (.Values.identityprovider).issuer) . | trimSuffix "/" }}
+{{- with .Values.configmap.kcrealm }}
+{{- if ne . (base $issuer) }}
+{{- fail (printf "configmap.kcrealm was replaced by identityprovider.issuer: set that to the issuer URL that ends in /%s" .) }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,8 +14,8 @@ metadata:
 data:
   LOGGING: {{ .Values.configmap.loglevel | quote }}
   KEYCLOAK_BASE: "http://{{ .Release.Name }}-keycloak-headless.{{ .Release.Namespace }}:{{ .Values.deployment.keycloak.http }}/auth"
-  KEYCLOAK_REALM: "{{ .Values.configmap.kcrealm }}"
-  IDENTITY_PROVIDER_ISSUER: {{ .Values.identityprovider.issuer | default (printf "http://%s-keycloak.%s.svc.cluster.local:%v/auth/realms/%s" .Release.Name .Release.Namespace .Values.deployment.keycloak.http .Values.configmap.kcrealm) | quote }}
-  IDENTITY_PROVIDER_ADDITIONAL_ISSUERS: {{ .Values.identityprovider.additionalissuers | default "" | quote }}
+  KEYCLOAK_REALM: {{ base $issuer | quote }}
+  IDENTITY_PROVIDER_ISSUER: {{ $issuer | quote }}
+  IDENTITY_PROVIDER_ADDITIONAL_ISSUERS: {{ (.Values.identityprovider).additionalissuers | default "" | quote }}
   COMPONENT_NAMESPACE: "{{ .Values.deployment.monitoredNamespaces }}"
   COMPONENT_NAMESPACES_CLI: {{ include "identityconfig-operator-keycloak.monitoredNamespacesCLIOpts" . }}
