@@ -17,5 +17,6 @@ data:
   KEYCLOAK_REALM: {{ base $issuer | quote }}
   IDENTITY_PROVIDER_ISSUER: {{ $issuer | quote }}
   IDENTITY_PROVIDER_ADDITIONAL_ISSUERS: {{ (.Values.identityprovider).additionalissuers | default "" | quote }}
+  IDENTITY_PROVIDER_SIGN_IN_ISSUER: {{ tpl ((.Values.identityprovider).signinissuer | default "") . | trimSuffix "/" | quote }}
   COMPONENT_NAMESPACE: "{{ .Values.deployment.monitoredNamespaces }}"
   COMPONENT_NAMESPACES_CLI: {{ include "identityconfig-operator-keycloak.monitoredNamespacesCLIOpts" . }}

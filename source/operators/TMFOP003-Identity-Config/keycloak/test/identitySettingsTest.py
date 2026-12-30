@@ -75,3 +75,12 @@ def test_another_failure_is_a_runtime_error():
     with pytest.raises(RuntimeError, match="403"):
         write(api)
     api.replace_namespaced_config_map.assert_not_called()
+
+
+def test_sign_in_sends_browsers_to_the_address_where_they_reach_the_identity_provider():
+    public = "https://idp.example.com/realms/odari"
+    assert identitySettings.sign_in_settings(public + "/") == {
+        "sign_in_issuer": public,
+        "authorization_endpoint": public + "/protocol/openid-connect/auth",
+        "end_session_endpoint": public + "/protocol/openid-connect/logout",
+    }

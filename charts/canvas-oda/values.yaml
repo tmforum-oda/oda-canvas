@@ -210,6 +210,8 @@ identityconfig-operator-keycloak:
     issuer: "http://{{ .Release.Name }}-keycloak.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.deployment.keycloak.http }}/auth/realms/odari"
     # -- Other values that components accept in the "iss" claim, for tokens that callers fetch at another address, such as a public host name. Separate several with commas
     additionalissuers: ""
+    # -- The issuer URL of the identity provider, at the address where people's browsers reach it. Components accept it in the "iss" claim too. The default is identityprovider.issuer
+    signinissuer: ""
   configmap:
     # -- Log level [python] (https://docs.python.org/3/library/logging.html
     loglevel: '20'

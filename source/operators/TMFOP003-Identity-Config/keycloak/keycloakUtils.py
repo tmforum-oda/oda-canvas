@@ -1,5 +1,20 @@
 import requests
 
+# Marks a client that people sign in with, as <namespace>/<name> of its IdentityConfig
+OWNER_ATTRIBUTE = "oda.tmforum.org/identityconfig"
+# The same mark from the ExposedUI operator, which made these clients itself before version 0.4
+EARLIER_OWNER_ATTRIBUTE = "oda.tmforum.org/exposedui"
+
+
+class NotOurClient(Exception):
+    """A client with this name exists, and it was not made for this IdentityConfig"""
+
+
+def is_owner(client: dict, owner: str) -> bool:
+    """Whether a client that people sign in with was made for this IdentityConfig"""
+    attributes = client.get("attributes") or {}
+    return owner in (attributes.get(OWNER_ATTRIBUTE), attributes.get(EARLIER_OWNER_ATTRIBUTE))
+
 
 class Keycloak:
 
@@ -31,10 +46,10 @@ class Keycloak:
                 f"get_token failed with HTTP status {r.status_code}: {e}"
             ) from None
 
-    def create_client(self, client: str, url: str, token: str, realm: str) -> None:
+    def create_client(self, client: str, url: str, token: str, realm: str, owner: str = None) -> None:
         """
         POSTs a new client named according to the componentName for
-        a new component
+        a new component. The client of an owner is marked as theirs
 
         Returns nothing, or raises an exception for the caller to catch
         """
@@ -42,6 +57,8 @@ class Keycloak:
             json_obj = {"clientId": client, "serviceAccountsEnabled": True}
         else:
             json_obj = {"clientId": client, "rootUrl": url, "serviceAccountsEnabled": True}
+        if owner:
+            json_obj.update(serviceAccountsEnabled=False, attributes={OWNER_ATTRIBUTE: owner})
 
         try:  # to create the client in Keycloak
             r = requests.post(
@@ -63,9 +80,53 @@ class Keycloak:
                     "create_client failed with HTTP status " f"{r.status_code}: {e}"
                 ) from None
 
-    def del_client(self, client: str, token: str, realm: str) -> None:
+    def set_sign_in(self, client_id: str, sign_in: dict, owner: str, token: str, realm: str) -> None:
         """
-        DELETEs a client
+        Makes an existing client one that people sign in with, and only that: it has no service
+        account, and does not exchange passwords for tokens
+
+        Args:
+            client_id: the id that Keycloak gave the client, from get_client_list
+            sign_in: spec.signIn of the IdentityConfig
+            owner: <namespace>/<name> of the IdentityConfig
+
+        Returns nothing, or raises an exception for the caller to catch. It is a NotOurClient if
+        the client belongs to something else: that must not change
+        """
+        address = self._url + "/admin/realms/" + realm + "/clients/" + client_id
+        headers = {"Authorization": "Bearer " + token}
+        try:
+            r = requests.get(address, headers=headers)
+            r.raise_for_status()
+            client = r.json()
+            if not is_owner(client, owner):
+                raise NotOurClient(f"Client {client['clientId']} was not made for {owner}")
+            client.update(
+                publicClient=False,
+                standardFlowEnabled=True,
+                implicitFlowEnabled=False,
+                directAccessGrantsEnabled=False,
+                serviceAccountsEnabled=False,
+                redirectUris=sign_in["redirectUris"],
+                webOrigins=[],
+                attributes={
+                    **(client.get("attributes") or {}),
+                    OWNER_ATTRIBUTE: owner,
+                    "pkce.code.challenge.method": "S256",
+                    # Keycloak keeps this list in one string
+                    "post.logout.redirect.uris": "##".join(sign_in.get("postLogoutRedirectUris") or []),
+                },
+            )
+            r = requests.put(address, json=client, headers=headers)
+            r.raise_for_status()
+        except requests.HTTPError as e:
+            raise RuntimeError(
+                f"set_sign_in failed with HTTP status {r.status_code}: {e}"
+            ) from None
+
+    def del_client(self, client: str, token: str, realm: str, owner: str = None) -> None:
+        """
+        DELETEs a client. If an owner is given, a client that is not theirs stays
 
         Returns nothing, or raises an exception for the caller to catch
         """
@@ -82,6 +143,9 @@ class Keycloak:
                 "del_client failed to get client ID with HTTP status "
                 f"{r_a.status_code}: {e}"
             ) from None
+
+        if len(r_a.json()) > 0 and owner and not is_owner(r_a.json()[0], owner):
+            return
 
         if len(r_a.json()) > 0:  # we found a client with a matching name
             target_client_id = r_a.json()[0]["id"]

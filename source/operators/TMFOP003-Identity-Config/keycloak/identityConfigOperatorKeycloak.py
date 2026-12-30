@@ -2,8 +2,8 @@ import kopf
 import logging
 import os
 import requests
-from identitySettings import identity_settings, write_configmap
-from keycloakUtils import Keycloak
+from identitySettings import identity_settings, sign_in_settings, write_configmap
+from keycloakUtils import Keycloak, NotOurClient
 from log_wrapper import LogWrapper, logwrapper
 from kubernetes.client.rest import ApiException
 import kubernetes.client
@@ -141,6 +141,8 @@ kcRealm = os.environ.get("KEYCLOAK_REALM")
 # fetched at other addresses. An operator for another identity provider has the same two settings
 identityProviderIssuer = os.environ["IDENTITY_PROVIDER_ISSUER"]
 identityProviderAdditionalIssuers = os.environ.get("IDENTITY_PROVIDER_ADDITIONAL_ISSUERS", "")
+# the issuer URL where people's browsers reach the identity provider
+identityProviderSignInIssuer = os.environ.get("IDENTITY_PROVIDER_SIGN_IN_ISSUER") or identityProviderIssuer
 
 canvassystem_client = "canvassystem"
 
@@ -200,12 +202,16 @@ def identityConfig(
     except RuntimeError as e:
         logw.error("secCon could not GET Keycloak token", str(e))
 
+    # a client that people sign in with is marked, so that it can't take over another client
+    sign_in = spec.get("signIn")
+    owner = f"{namespace}/{name}" if sign_in else None
+
     try:  # to create the client in Keycloak
         logw.debugInfo(
             "Creating client in Keycloak",
             f"name: {name}, rooturl: {rooturl}, token: {token}, kcRealm: {kcRealm}",
         )
-        kc.create_client(name, rooturl, token, kcRealm)
+        kc.create_client(name, rooturl, token, kcRealm, owner)
     except RuntimeError as e:
         logw.error(
             f"identityConfigOperator could not POST new client {name} in realm {kcRealm}",
@@ -226,14 +232,31 @@ def identityConfig(
         )
     else:
         client = client_list[name]
-        canvassystem_client_id = client_list[canvassystem_client]
+        canvassystem_client_id = client_list.get(canvassystem_client)
         logw.info(f"Client {name} retrieved")
 
+    if sign_in:
+        try:  # to let people sign in with the client, before anyone hears that it exists
+            kc.set_sign_in(client, sign_in, owner, token, kcRealm)
+        except NotOurClient as e:
+            logw.error(f"Could not set up sign-in for client {name}", str(e))
+            raise kopf.PermanentError(str(e))
+        except RuntimeError as e:
+            logw.error(f"Could not set up sign-in for client {name}", str(e))
+            raise kopf.TemporaryError(
+                "Could not set up sign-in in Keycloak. Will retry.", delay=10
+            )
+        else:
+            logw.info(f"Sign-in set up for client {name}")
+
     try:  # to tell the component how to use its client
-        write_configmap(
-            body, namespace, name,
-            identity_settings(name, identityProviderIssuer, identityProviderAdditionalIssuers),
+        settings = identity_settings(
+            name, identityProviderIssuer,
+            f"{identityProviderSignInIssuer},{identityProviderAdditionalIssuers}",
         )
+        if sign_in:
+            settings.update(sign_in_settings(identityProviderSignInIssuer))
+        write_configmap(body, namespace, name, settings)
     except RuntimeError as e:
         logw.error(f"Could not write the identity settings of {name}", str(e))
         raise kopf.TemporaryError(
@@ -241,6 +264,10 @@ def identityConfig(
         )
     else:
         logw.info(f"Identity settings of {name} written")
+
+    if sign_in and "canvasSystemRole" not in spec:
+        # the client is only for people, so there are no roles or listeners to set up
+        return {"identityProvider": "Keycloak", "listenerRegistered": False}
 
     try:  # to create the bootstrap role and add it to the canvassystem client
         canvassystem_role = spec["canvasSystemRole"]
@@ -354,7 +381,7 @@ def security_client_delete(meta, spec, status, body, namespace, labels, name, **
     """
 
     # del unused-arguments for linting
-    del meta, spec, status, namespace, labels, kwargs
+    del meta, status, labels, kwargs
 
     logw = LogWrapper(
         handler_name="security_client_delete", function_name="security_client_delete"
@@ -373,7 +400,7 @@ def security_client_delete(meta, spec, status, body, namespace, labels, name, **
         )
 
     try:  # to delete the client from Keycloak
-        kc.del_client(name, token, kcRealm)
+        kc.del_client(name, token, kcRealm, f"{namespace}/{name}" if "signIn" in spec else None)
     except RuntimeError as e:
         logw.error(
             f"IDConfop could not DELETE client {name} in realm {kcRealm}", str(e)
