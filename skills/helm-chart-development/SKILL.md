@@ -82,8 +82,8 @@ global:
   certificate:
     appName: "compcrdwebhook"
   hookImages:
-    kubectl: bitnamilegacy/kubectl:latest
-    kubectlCurl: tmforumodacanvas/baseimage-kubectl-curl:1.30.5
+    kubectl: tmforumodacanvas/baseimage-kubectl-curl:1.35.8
+    kubectlCurl: tmforumodacanvas/baseimage-kubectl-curl:1.35.8
 ```
 
 ### Sub-Chart Toggles (Umbrella)
