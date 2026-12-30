@@ -12,7 +12,7 @@ from k8s.resources.gateway_inventory import (
 
 logger = logging.getLogger(__name__)
 ODA_GROUP = "oda.tmforum.org"
-ODA_VERSION = "v1beta3"
+ODA_VERSION = "v1"
 EXPOSEDAPIS_PLURAL = "exposedapis"
 
 

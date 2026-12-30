@@ -1052,7 +1052,11 @@ Given('an AvailabilityPolicy {string} exists with priority {string}', async func
     }
   };
   
-  await resourceInventoryUtils.createAvailabilityPolicy(policyName, NAMESPACE, spec);
+  // Start from a new policy, not one that an earlier run left behind
+  await resourceInventoryUtils.deleteAvailabilityPolicy(policyName, NAMESPACE);
+  await resourceInventoryUtils.waitForAvailabilityPolicyDeleted(policyName, NAMESPACE);
+  const policy = await resourceInventoryUtils.createAvailabilityPolicy(policyName, NAMESPACE, spec);
+  assert.ok(policy, `AvailabilityPolicy ${policyName} should have been created`);
 });
 
 When('I update the AvailabilityPolicy {string} changing priority to {string}', async function (policyName, newPriority) {
@@ -1072,12 +1076,8 @@ Then('the AvailabilityPolicy update should be rejected', async function () {
 
 When('I update the AvailabilityPolicy {string} changing availability class to {string}', async function (policyName, newClass) {
   try {
-    // Get existing policy
-    const existingPolicy = await resourceInventoryUtils.getAvailabilityPolicy(policyName, NAMESPACE);
-    existingPolicy.spec.availabilityClass = newClass;
-    
-    // Update policy
-    await resourceInventoryUtils.updateAvailabilityPolicy(policyName, NAMESPACE, existingPolicy.spec);
+    const updatedPolicy = await resourceInventoryUtils.updateAvailabilityPolicy(policyName, NAMESPACE, { availabilityClass: newClass });
+    assert.strictEqual(updatedPolicy.spec.availabilityClass, newClass, 'The availability class should have changed');
     testContext.results.lastPolicyUpdate = { success: true };
   } catch (error) {
     testContext.results.lastPolicyUpdate = { success: false, error: error.message };
@@ -1085,8 +1085,9 @@ When('I update the AvailabilityPolicy {string} changing availability class to {s
 });
 
 Then('the AvailabilityPolicy update should be successful', async function () {
-  assert.ok(testContext.results.lastPolicyUpdate && testContext.results.lastPolicyUpdate.success, 
-    'AvailabilityPolicy update should be successful');
+  const update = testContext.results.lastPolicyUpdate;
+  assert.ok(update && update.success,
+    `AvailabilityPolicy update should be successful, but failed with: ${update ? update.error : 'no update was made'}`);
 });
 
 Then('the webhook should provide warnings about policy changes', async function () {

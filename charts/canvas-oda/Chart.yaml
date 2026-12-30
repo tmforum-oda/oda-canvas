@@ -16,7 +16,8 @@ type: application
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
 
-version: 1.2.7-lt1
+version: 1.2.7-rc3
+# version: 1.2.7-rc3 - issue 721 - hook images use kubectl 1.35.8 from tmforumodacanvas/baseimage-kubectl-curl, replacing kubectl 1.30.5 and the unmaintained bitnamilegacy/kubectl:latest
 # version: 1.2.7-lt1 - issue 725 - Component status holds only the deployment status, calculated from the child resources; operators no longer copy child status into the Component. The changed operators are version 2.0.0
 # version: 1.2.7-rc2 - issue 664 - dependentapi-simple-operator 1.0.7: canvasInfoEndpoint, DependentAPI status records canvas-info failures, disabled canvas-info-service supported
 # version: 1.2.7-rc1 - issue 663 - component-operator 1.4.5 - optional dependent APIs (required: false) no longer block the Complete deployment status
