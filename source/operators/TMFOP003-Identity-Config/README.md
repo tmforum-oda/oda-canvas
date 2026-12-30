@@ -76,12 +76,18 @@ When the operator has created the client of a component, it writes a ConfigMap `
 | `discovery_url` | Optional. The OpenID Connect discovery document, if it is not at `<issuer>/.well-known/openid-configuration` | | |
 | `jwks_uri` | Optional. Where the public keys are, if the discovery document gives no address that works in the cluster | in-cluster address | |
 | `token_endpoint` | Optional. Where to get tokens, in the same case | in-cluster address | |
-| `client_id` | The client of the component | `<component>` | `<application id>` |
 | `audience` | The value that the `aud` claim must contain | `<component>` | `<application id>` |
-| `roles_claim` | The claim with the roles of the caller. Dots lead into nested claims, and `{clientId}` stands for `client_id` | `resource_access.{clientId}.roles` | `roles` |
+| `roles_claim` | The claim with the roles of the caller. Dots lead into nested claims | `resource_access.<component>.roles` | `roles` |
 | `scope` | Optional. The scope to ask for to call this component, if the platform needs one | | `api://<application id>/.default` |
 
 A component mounts the ConfigMap as an **optional** volume and reads it when it needs it, because the operator creates it after the pods have started. Only the Keycloak operator writes it at present.
+
+The operator needs two settings for this. They are the same for an operator for any OpenID Connect provider:
+
+| Helm value | Environment variable | What it is |
+|---|---|---|
+| `identityprovider.issuer` | `IDENTITY_PROVIDER_ISSUER` | The issuer URL of the identity provider, at the address where components reach it. Defaults to the identity provider that the Canvas installs |
+| `identityprovider.additionalissuers` | `IDENTITY_PROVIDER_ADDITIONAL_ISSUERS` | Other values that components accept in the `iss` claim, for tokens that callers fetch at another address, such as a public host name |
 
 ## Sequence Diagrams
 

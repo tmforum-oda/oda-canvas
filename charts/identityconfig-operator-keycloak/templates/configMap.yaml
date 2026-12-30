@@ -9,7 +9,7 @@ data:
   LOGGING: {{ .Values.configmap.loglevel | quote }}
   KEYCLOAK_BASE: "http://{{ .Release.Name }}-keycloak-headless.{{ .Release.Namespace }}:{{ .Values.deployment.keycloak.http }}/auth"
   KEYCLOAK_REALM: "{{ .Values.configmap.kcrealm }}"
-  KEYCLOAK_COMPONENT_BASE: {{ .Values.configmap.kccomponentbase | default (printf "http://%s-keycloak.%s.svc.cluster.local:%v/auth" .Release.Name .Release.Namespace .Values.deployment.keycloak.http) | quote }}
-  KEYCLOAK_PUBLIC_ISSUERS: {{ .Values.configmap.publicissuers | default "" | quote }}
+  IDENTITY_PROVIDER_ISSUER: {{ .Values.identityprovider.issuer | default (printf "http://%s-keycloak.%s.svc.cluster.local:%v/auth/realms/%s" .Release.Name .Release.Namespace .Values.deployment.keycloak.http .Values.configmap.kcrealm) | quote }}
+  IDENTITY_PROVIDER_ADDITIONAL_ISSUERS: {{ .Values.identityprovider.additionalissuers | default "" | quote }}
   COMPONENT_NAMESPACE: "{{ .Values.deployment.monitoredNamespaces }}"
   COMPONENT_NAMESPACES_CLI: {{ include "identityconfig-operator-keycloak.monitoredNamespacesCLIOpts" . }}

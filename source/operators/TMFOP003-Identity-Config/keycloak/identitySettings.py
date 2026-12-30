@@ -18,31 +18,29 @@ def configmap_name(client_id: str) -> str:
     return client_id + "-identity"
 
 
-def identity_settings(client_id: str, base_url: str, realm: str, public_issuers: str = "") -> dict:
+def identity_settings(client_id: str, issuer: str, additional_issuers: str = "") -> dict:
     """
     The settings for a client in Keycloak.
 
     Args:
         client_id: the client of the component
-        base_url: the address where components reach Keycloak
-        realm: the Keycloak realm
-        public_issuers: the issuers of tokens that callers fetch at other addresses, separated with commas
+        issuer: the issuer URL at the address where components reach the identity provider
+        additional_issuers: the issuers of tokens that callers fetch at other addresses, separated with commas
 
     Returns the content of the ConfigMap
     """
-    internal = f"{base_url.rstrip('/')}/realms/{realm}"
+    issuer = issuer.rstrip("/")
     # Keycloak names the address where a token was fetched as its issuer. Behind Istio it can leave
     # out the port, and then the addresses in its discovery document do not work in the cluster.
     # Therefore the ConfigMap has the addresses themselves, and both forms of the issuer.
-    without_port = re.sub(r"^(https?://[^/:]+):\d+", r"\1", internal)
-    issuers = [issuer.strip() for issuer in (public_issuers or "").split(",")] + [internal, without_port]
+    without_port = re.sub(r"^(https?://[^/:]+):\d+", r"\1", issuer)
+    issuers = [other.strip() for other in (additional_issuers or "").split(",")] + [issuer, without_port]
     return {
-        "issuer": ",".join(dict.fromkeys(issuer for issuer in issuers if issuer)),
-        "jwks_uri": f"{internal}/protocol/openid-connect/certs",
-        "token_endpoint": f"{internal}/protocol/openid-connect/token",
-        "client_id": client_id,
+        "issuer": ",".join(dict.fromkeys(accepted for accepted in issuers if accepted)),
+        "jwks_uri": f"{issuer}/protocol/openid-connect/certs",
+        "token_endpoint": f"{issuer}/protocol/openid-connect/token",
         "audience": client_id,
-        "roles_claim": "resource_access.{clientId}.roles",
+        "roles_claim": f"resource_access.{client_id}.roles",
     }
 
 

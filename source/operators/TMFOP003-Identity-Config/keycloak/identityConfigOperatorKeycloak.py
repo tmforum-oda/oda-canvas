@@ -137,9 +137,12 @@ username = os.environ.get("KEYCLOAK_USER")
 password = os.environ.get("KEYCLOAK_PASSWORD")
 kcBaseURL = os.environ.get("KEYCLOAK_BASE")
 kcRealm = os.environ.get("KEYCLOAK_REALM")
-# the address where components reach Keycloak, and the issuers of tokens that are fetched elsewhere
-kcComponentBaseURL = os.environ.get("KEYCLOAK_COMPONENT_BASE") or kcBaseURL
-kcPublicIssuers = os.environ.get("KEYCLOAK_PUBLIC_ISSUERS", "")
+# the issuer URL where components reach the identity provider, and the issuers of tokens that are
+# fetched at other addresses. An operator for another identity provider has the same two settings
+identityProviderIssuer = (
+    os.environ.get("IDENTITY_PROVIDER_ISSUER") or f"{kcBaseURL}/realms/{kcRealm}"
+)
+identityProviderAdditionalIssuers = os.environ.get("IDENTITY_PROVIDER_ADDITIONAL_ISSUERS", "")
 
 canvassystem_client = "canvassystem"
 
@@ -231,7 +234,7 @@ def identityConfig(
     try:  # to tell the component how to use its client
         write_configmap(
             body, namespace, name,
-            identity_settings(name, kcComponentBaseURL, kcRealm, kcPublicIssuers),
+            identity_settings(name, identityProviderIssuer, identityProviderAdditionalIssuers),
         )
     except RuntimeError as e:
         logw.error(f"Could not write the identity settings of {name}", str(e))

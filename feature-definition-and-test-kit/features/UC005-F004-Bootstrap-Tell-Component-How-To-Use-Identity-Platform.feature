@@ -12,7 +12,6 @@ Feature: UC005-F004 Bootstrap: Tell the Component how to use the Identity Platfo
         Then the 'static-productcatalogmanagement' component should have identity settings with the following keys:
             | key         |
             | issuer      |
-            | client_id   |
             | audience    |
             | roles_claim |
 

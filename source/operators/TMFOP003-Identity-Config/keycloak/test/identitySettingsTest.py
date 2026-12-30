@@ -10,7 +10,8 @@ from kubernetes.client.rest import ApiException
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import identitySettings  # noqa: E402
 
-BASE = "http://canvas-keycloak.canvas.svc.cluster.local:8083/auth"
+ISSUER = "http://canvas-keycloak.canvas.svc.cluster.local:8083/auth/realms/odari"
+WITHOUT_PORT = "http://canvas-keycloak.canvas.svc.cluster.local/auth/realms/odari"
 OWNER = {
     "apiVersion": "oda.tmforum.org/v1",
     "kind": "IdentityConfig",
@@ -19,31 +20,30 @@ OWNER = {
 
 
 def settings(**kwargs):
-    return identitySettings.identity_settings("r1-catalog", BASE, "odari", **kwargs)
+    return identitySettings.identity_settings("r1-catalog", ISSUER, **kwargs)
 
 
 def test_settings_have_addresses_in_the_cluster_and_both_forms_of_the_issuer():
     assert settings() == {
-        "issuer": BASE + "/realms/odari,http://canvas-keycloak.canvas.svc.cluster.local/auth/realms/odari",
-        "jwks_uri": BASE + "/realms/odari/protocol/openid-connect/certs",
-        "token_endpoint": BASE + "/realms/odari/protocol/openid-connect/token",
-        "client_id": "r1-catalog",
+        "issuer": ISSUER + "," + WITHOUT_PORT,
+        "jwks_uri": ISSUER + "/protocol/openid-connect/certs",
+        "token_endpoint": ISSUER + "/protocol/openid-connect/token",
         "audience": "r1-catalog",
-        "roles_claim": "resource_access.{clientId}.roles",
+        "roles_claim": "resource_access.r1-catalog.roles",
     }
 
 
-def test_public_issuers_come_first_and_none_is_repeated():
-    public = f"https://idp.example.com/realms/odari, {BASE}/realms/odari,"
-    assert settings(public_issuers=public)["issuer"].split(",") == [
+def test_additional_issuers_come_first_and_none_is_repeated():
+    others = f"https://idp.example.com/realms/odari, {ISSUER},"
+    assert settings(additional_issuers=others)["issuer"].split(",") == [
         "https://idp.example.com/realms/odari",
-        BASE + "/realms/odari",
-        "http://canvas-keycloak.canvas.svc.cluster.local/auth/realms/odari",
+        ISSUER,
+        WITHOUT_PORT,
     ]
 
 
 def test_an_address_without_a_port_gives_one_issuer():
-    result = identitySettings.identity_settings("c", "https://idp.example.com/", "odari")
+    result = identitySettings.identity_settings("c", "https://idp.example.com/realms/odari/")
     assert result["issuer"] == "https://idp.example.com/realms/odari"
 
 
@@ -59,7 +59,7 @@ def test_the_configmap_belongs_to_the_identityconfig():
     assert body["metadata"]["name"] == "r1-catalog-identity"
     assert body["metadata"]["namespace"] == "components"
     assert [ref["uid"] for ref in body["metadata"]["ownerReferences"]] == ["u1"]
-    assert body["data"]["client_id"] == "r1-catalog"
+    assert body["data"]["audience"] == "r1-catalog"
 
 
 def test_an_existing_configmap_is_replaced():
