@@ -27,11 +27,10 @@ async def verify_helm_integration():
         
         # Check available tools
         tools = await mcp.list_tools()
-        helm_tools = [tool for tool in tools if 'helm' in tool.name]
         
-        print(f"✅ Found {len(helm_tools)} Helm tools:")
-        for tool in helm_tools:
-            print(f"   - {tool.name}: {tool.description[:80]}...")
+        print(f"✅ Found {len(tools)} tools:")
+        for tool in tools:
+            print(f"   - {tool.name}: {tool.description.splitlines()[0]}")
         
         # Test basic Helm API functionality
         helm = HelmAPI()
@@ -46,16 +45,6 @@ async def verify_helm_integration():
         
         
         print("\n🎉 Integration verification completed successfully!")
-        print("\n📋 Available Helm Tools:")
-        print("   - helm_search_charts: Search for Helm charts in repositories")
-        print("   - helm_list_releases: List installed Helm releases")
-        print("   - helm_install_chart: Install a Helm chart")
-        print("   - helm_upgrade_release: Upgrade an existing release")
-        print("   - helm_uninstall_release: Uninstall a release")
-        print("   - helm_get_release_status: Get status of a release")
-        print("   - helm_manage_repositories: Manage Helm repositories")
-        print("   - helm_install_tmforum_component: Install TM Forum ODA components")
-        
         return True
         
     except Exception as e:

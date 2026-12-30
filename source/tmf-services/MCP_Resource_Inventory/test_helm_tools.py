@@ -27,6 +27,8 @@ class FakeHelm:
         self.releases = [RELEASE]
         self.repositories = []
         self.failure = None  # Leading words of the command that should fail, as a tuple
+        self.error = "helm said no"
+        self.output = None  # Replaces the output of successful commands
 
     async def run(self, _binary, *command, **_kwargs):
         # Like the real function, this rejects None in the command
@@ -36,7 +38,9 @@ class FakeHelm:
 
     def respond(self, command):
         if self.failure and command[: len(self.failure)] == self.failure:
-            return 1, "", "helm said no"
+            return 1, "", self.error
+        if self.output is not None:
+            return 0, self.output, ""
         if command[0] == "list":
             return 0, json.dumps(self.releases), ""
         if command[0] == "status":
@@ -125,6 +129,71 @@ async def test_helm_failure_is_returned_as_an_error(helm, tool, arguments, failu
 
     assert list(result) == ["error"]
     assert "helm said no" in result["error"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool, arguments, failure",
+    [
+        (server.list_component_releases, [], ("list",)),
+        (server.search_component_repositories, ["productcatalog"], ("search",)),
+        (server.helm_manage_repositories, ["list"], ("repo", "list")),
+        (server.helm_manage_repositories, ["add", *REPOSITORY], ("repo", "list")),
+        # These check the installed releases first
+        (server.install_component, ["new", "productcatalog"], ("list",)),
+        (server.upgrade_component, ["catalog", "productcatalog"], ("list",)),
+        (server.uninstall_component, ["catalog"], ("list",)),
+    ],
+)
+async def test_failed_lookup_is_returned_as_an_error(helm, tool, arguments, failure):
+    helm.failure = failure
+
+    result = await tool(*arguments)
+
+    assert list(result) == ["error"]
+    assert "helm said no" in result["error"]
+    # Nothing is changed when the check before it fails
+    assert [tuple(command[: len(failure)]) for command in helm.commands] == [failure]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "tool, arguments",
+    [
+        (server.list_component_releases, []),
+        (server.search_component_repositories, ["productcatalog"]),
+        (server.helm_manage_repositories, ["list"]),
+    ],
+)
+async def test_unreadable_output_is_returned_as_an_error(helm, tool, arguments):
+    helm.output = "not json"
+
+    result = await tool(*arguments)
+
+    assert list(result) == ["error"]
+
+
+@pytest.mark.asyncio
+async def test_no_configured_repositories_is_an_empty_list(helm):
+    helm.failure = ("repo", "list")
+    helm.error = "Error: no repositories to show"
+
+    listed = await server.helm_manage_repositories("list")
+    added = await server.helm_manage_repositories("add", *REPOSITORY)
+
+    assert listed == {"action": "list", "repositories": [], "count": 0}
+    assert helm.commands[-1] == ["repo", "add", *REPOSITORY]
+    assert added["status"] == "success"
+
+
+@pytest.mark.asyncio
+async def test_empty_results_are_not_errors(helm):
+    helm.output = "[]"
+
+    releases = await server.list_component_releases()
+    charts = await server.search_component_repositories("missing")
+
+    assert (releases["count"], charts["count"]) == (0, 0)
 
 
 @pytest.mark.asyncio
