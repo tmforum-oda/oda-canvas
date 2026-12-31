@@ -163,7 +163,6 @@ A Helm of helm to orchestrate the ODA installation
 | global.hookImages.busybox | string | `"busybox:1.35"` |  |
 | global.hookImages.kubectl | string | `"tmforumodacanvas/baseimage-kubectl-curl:1.35.8"` |  |
 | global.hookImages.kubectlCurl | string | `"tmforumodacanvas/baseimage-kubectl-curl:1.35.8"` |  |
-| identityconfig-operator-keycloak.configmap.kcrealm | string | `"odari"` |  |
 | identityconfig-operator-keycloak.configmap.loglevel | string | `"20"` | Log level [python] (https://docs.python.org/3/library/logging.html |
 | identityconfig-operator-keycloak.credentials.pass | string | `"adpass"` |  |
 | identityconfig-operator-keycloak.credentials.user | string | `"admin"` |  |
@@ -182,6 +181,8 @@ A Helm of helm to orchestrate the ODA installation
 | identityconfig-operator-keycloak.deployment.keycloak.https | int | `8443` |  |
 | identityconfig-operator-keycloak.deployment.monitoredNamespaces | string | `"components"` |  |
 | identityconfig-operator-keycloak.deployment.operatrorName | string | `"identityconfig-operator-keycloak"` |  |
+| identityconfig-operator-keycloak.identityprovider.additionalissuers | string | `""` | Other values that components accept in the "iss" claim, for tokens that callers fetch at another address, such as a public host name. Separate several with commas |
+| identityconfig-operator-keycloak.identityprovider.issuer | string | `"http://{{ .Release.Name }}-keycloak.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.deployment.keycloak.http }}/auth/realms/odari"` | The issuer URL of the identity provider, at the address where components reach it. It can hold Helm template expressions. The default is the identity provider that this release installs |
 | istioCert.certificate.duration | string | `"21600h"` |  |
 | istioCert.certificate.renewBefore | string | `"360h"` |  |
 | istioCert.namespace | string | `"istio-ingress"` |  |

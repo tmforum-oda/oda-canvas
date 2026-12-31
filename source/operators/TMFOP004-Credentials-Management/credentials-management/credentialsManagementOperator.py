@@ -25,12 +25,20 @@ VERSION = "v1"
 IDENTITYCONFIG_VERSION = "v1"
 IDENTITYCONFIG_PLURAL = "identityconfigs"
 
+# The finalizer name this operator uses. It must not be kopf's default, which the Identity Config
+# operator uses: kopf removes its finalizer from any object it watches without a deletion handler. With
+# the shared name, the two operators add and remove it on every IdentityConfig without end, and the
+# Identity Config operator can miss an IdentityConfig when it starts. This operator has no deletion
+# handlers, so it never adds this finalizer.
+OPERATOR_FINALIZER = "oda.tmforum.org/credentialsmanagement-operator"
+
 # Kopf handlers -------------
 
 # try to recover from broken watchers https://github.com/nolar/kopf/issues/1036
 @kopf.on.startup()
 def configure(settings: kopf.OperatorSettings, **_):
     settings.watching.server_timeout = 1 * 60
+    settings.persistence.finalizer = OPERATOR_FINALIZER
 
 
 def is_status_changed(status, **_):

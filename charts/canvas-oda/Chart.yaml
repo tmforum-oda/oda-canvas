@@ -16,7 +16,8 @@ type: application
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
 
-version: 1.2.7-vh1
+version: 1.2.7-lt7
+# version: 1.2.7-lt7 - issue 763 - identityconfig-operator-keycloak 2.1.0: write a ConfigMap that tells each component how to use the identity platform. Its identityprovider.issuer replaces configmap.kcrealm
 # version: 1.2.7-vh1 - issue 756 - oda-webhook 1.2.5: fixed conversion of v1 Components to v1beta3 and v1beta2 for APIs that keep their fields in specification, or have no specification url
 # version: 1.2.7-rc3 - issue 721 - hook images use kubectl 1.35.8 from tmforumodacanvas/baseimage-kubectl-curl, replacing kubectl 1.30.5 and the unmaintained bitnamilegacy/kubectl:latest
 # version: 1.2.7-lt1 - issue 725 - Component status holds only the deployment status, calculated from the child resources; operators no longer copy child status into the Component. The changed operators are version 2.0.0
@@ -112,7 +113,7 @@ dependencies:
     version: "2.0.0"
     repository: 'file://../component-operator'
   - name: identityconfig-operator-keycloak
-    version: "2.0.0"
+    version: "2.1.0"
     repository: 'file://../identityconfig-operator-keycloak'  
   - name: api-operator-istio
     version: "2.0.0"
