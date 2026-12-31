@@ -519,6 +519,84 @@ entries:
   canvas-oda:
   - apiVersion: v2
     appVersion: v1
+    created: "2026-12-31T11:45:17.007688761Z"
+    dependencies:
+    - name: cert-manager-init
+      repository: file://../cert-manager-init
+      version: 1.1.3
+    - condition: canvas-namespaces.enabled
+      name: canvas-namespaces
+      repository: file://../canvas-namespaces
+      version: 1.0.1
+    - condition: oda-crds.enabled
+      name: oda-crds
+      repository: file://../oda-crds
+      version: 1.3.5
+    - condition: keycloak.enabled
+      name: keycloak
+      repository: https://charts.bitnami.com/bitnami
+      version: 13.0.3
+    - name: component-operator
+      repository: file://../component-operator
+      version: 2.0.0
+    - name: identityconfig-operator-keycloak
+      repository: file://../identityconfig-operator-keycloak
+      version: 2.0.0
+    - condition: api-operator-istio.enabled
+      name: api-operator-istio
+      repository: file://../api-operator-istio
+      version: 2.0.0
+    - condition: dependentapi-simple-operator.enabled
+      name: dependentapi-simple-operator
+      repository: file://../dependentapi-simple-operator
+      version: 2.0.0
+    - condition: dependency-management-keycloak-authz.enabled
+      name: dependency-management-keycloak-authz
+      repository: file://../dependency-management-keycloak-authz
+      version: 2.0.0
+    - name: secretsmanagement-operator
+      repository: file://../secretsmanagement-operator
+      version: 2.0.0
+    - condition: canvas-vault.enabled
+      name: canvas-vault
+      repository: file://../canvas-vault
+      version: 1.0.2
+    - name: oda-webhook
+      repository: file://../oda-webhook
+      version: 1.2.5
+    - condition: kong-gateway-install.enabled
+      name: api-operator-kong
+      repository: file://../kong-gateway
+      version: 2.0.0
+    - condition: apisix-gateway-install.enabled
+      name: api-operator-apisix
+      repository: file://../apisix-gateway
+      version: 2.0.0
+    - condition: canvas-info-service.enabled
+      name: canvas-info-service
+      repository: file://../canvas-info-service
+      version: 1.0.2
+    - condition: resource-inventory.enabled
+      name: resource-inventory
+      repository: file://../resource-inventory
+      version: 1.1.1
+    - condition: pdb-management-operator.enabled
+      name: pdb-management-operator
+      repository: file://../pdb-management-operator
+      version: 0.1.2
+    - condition: component-registry.enabled
+      name: component-registry
+      repository: file://../component-registry
+      version: 0.1.0
+    description: A Helm of helm to orchestrate the ODA installation
+    digest: 6e5d40a3e1381e6d988e0b1dec6bc665f885436897f5974011f85119b5b669c0
+    name: canvas-oda
+    type: application
+    urls:
+    - https://github.com/tmforum-oda/oda-canvas/releases/download/canvas-oda-1.2.7-vh1/canvas-oda-1.2.7-vh1.tgz
+    version: 1.2.7-vh1
+  - apiVersion: v2
+    appVersion: v1
     created: "2026-12-30T09:04:35.572503883Z"
     dependencies:
     - name: cert-manager-init
@@ -4868,6 +4946,16 @@ entries:
   oda-webhook:
   - apiVersion: v2
     appVersion: v1
+    created: "2026-12-31T11:45:17.185122097Z"
+    description: A Helm chart to deploy the webhook following pattern in https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/#webhook-conversion
+    digest: 94484805aa8068f523f7ed2b8bfbbaaa35e1da4e781fe5f7dd6d80a859fb58d6
+    name: oda-webhook
+    type: application
+    urls:
+    - https://github.com/tmforum-oda/oda-canvas/releases/download/oda-webhook-1.2.5/oda-webhook-1.2.5.tgz
+    version: 1.2.5
+  - apiVersion: v2
+    appVersion: v1
     created: "2026-10-14T07:29:11.068753529Z"
     description: A Helm chart to deploy the webhook following pattern in https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/#webhook-conversion
     digest: 8458ddcb60cf1703d3daa01067b951bd1a770ff27d663d754997ee73d4c2045c
@@ -5109,4 +5197,4 @@ entries:
     urls:
     - https://github.com/tmforum-oda/oda-canvas/releases/download/secretsmanagement-operator-0.1.2/secretsmanagement-operator-0.1.2.tgz
     version: 0.1.2
-generated: "2026-12-30T09:04:35.572969502Z"
+generated: "2026-12-31T11:45:17.185662677Z"
