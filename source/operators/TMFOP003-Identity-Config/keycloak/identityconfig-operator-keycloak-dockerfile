@@ -8,6 +8,7 @@ RUN pip install kopf==1.37.2 \
 # Copy the identity Config Operator for Keycloak code
 
 COPY ./identityConfigOperatorKeycloak.py /identityOperator/
+COPY ./identitySettings.py /identityOperator/
 COPY ./keycloakUtils.py /identityOperator/
 COPY ./log_wrapper.py /identityOperator/
 

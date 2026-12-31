@@ -509,3 +509,39 @@ Then('the client {string} should be removed from the Identity Platform', async f
     throw error;
   }
 });
+
+/** Reads the identity settings of a component until the check passes, or the time is up. */
+async function waitForIdentitySettings(componentName, check) {
+  const startTime = performance.now()
+  let settings
+  do {
+    settings = await resourceInventoryUtils.getIdentitySettings(componentName, NAMESPACE)
+    if (check(settings)) return settings
+    await new Promise(resolve => setTimeout(resolve, 1000))
+  } while (performance.now() - startTime < COMPONENT_DEPLOY_TIMEOUT)
+  return settings
+}
+
+/**
+ * Check that the Canvas told the component how to use its client in the identity platform.
+ *
+ * @param {string} componentName - The name of the component to check.
+ * @param {DataTable} dataTable - The keys that must have a value.
+ */
+Then('the {string} component should have identity settings with the following keys:', { timeout: COMPONENT_DEPLOY_TIMEOUT + 10000 }, async function (componentName, dataTable) {
+  const settings = await waitForIdentitySettings(componentName, found => found !== null)
+  assert.ok(settings, `The component '${componentName}' should have identity settings`)
+  for (const { key } of dataTable.hashes()) {
+    assert.ok(settings[key], `The identity settings of '${componentName}' should have a value for '${key}'. Found keys: ${Object.keys(settings).join(', ')}`)
+  }
+});
+
+/**
+ * Check that the settings went away together with the component.
+ *
+ * @param {string} componentName - The name of the component to check.
+ */
+Then('the {string} component should have no identity settings', { timeout: COMPONENT_DEPLOY_TIMEOUT + 10000 }, async function (componentName) {
+  const settings = await waitForIdentitySettings(componentName, found => found === null)
+  assert.equal(settings, null, `The identity settings of '${componentName}' should be removed`)
+});

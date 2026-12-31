@@ -18,6 +18,8 @@ The Identity Config operator creates a client in the identity platform for each 
 
 The [Credentials Management](source/operators/TMFOP004-Credentials-Management/README.md) operator provides the component with its client credentials. It watches `IdentityConfig` resources, creates a Kubernetes secret (named `<client id>-secret`) holding the client ID and secret, and deletes the secret when the component is removed.
 
+The Identity Config operator also tells the component how to use that client, in a ConfigMap named `<client id>-identity`: which token issuers to accept, where the public keys and the token endpoint are, and which claim holds the roles. The keys are the same for every identity platform, so a component can check tokens and sign in without knowing which platform the Canvas uses. See [Identity settings for the component](source/operators/TMFOP003-Identity-Config/README.md#identity-settings-for-the-component).
+
 ## The Canvas system role
 
 The Canvas has its own identity too, the `canvassystem` client. Every component must name one of its roles as its Canvas system role, in `securityFunction.canvasSystemRole`. When the component is deployed, that role is granted to the Canvas system client, which gives the Canvas permission to call the component's management and security APIs.

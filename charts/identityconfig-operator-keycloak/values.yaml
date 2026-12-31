@@ -1,7 +1,7 @@
 deployment:
   operatorName: identityconfig-operator-keycloak
   idkopImage: tmforumodacanvas/identityconfig-operator-keycloak
-  idkopVersion: 2.0.0
+  idkopVersion: 2.1.0
   idkopPrereleaseSuffix: 
   imagePullPolicy: IfNotPresent
   istioGateway: true
@@ -23,7 +23,11 @@ deployment:
 credentials:
   user: admin
   pass: adpass
+# What the operator tells components about the identity provider. An operator for another OpenID Connect provider has the same settings
+identityprovider:
+  # -- The issuer URL of the identity provider, at the address where components reach it. It can hold Helm template expressions. The default is the identity provider that this release installs
+  issuer: "http://{{ .Release.Name }}-keycloak.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.deployment.keycloak.http }}/auth/realms/odari"
+  # -- Other values that components accept in the "iss" claim, for tokens that callers fetch at another address, such as a public host name. Separate several with commas
+  additionalissuers: ""
 configmap:
-  #kcbase: http://canvas-keycloak:8088/auth # trying to parameterise this in the configmap
-  kcrealm: odari
   loglevel: '20'

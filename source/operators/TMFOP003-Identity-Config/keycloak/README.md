@@ -18,6 +18,8 @@ The identity config operator consists of two modules, both written in Python. Th
 ![Sequence diagram](sequenceDiagrams/securitySequenceKeycloakDetailed.png)
 
 
+When it has created the `Client`, the first module also writes the [identity settings](../README.md#identity-settings-for-the-component) for the component to a ConfigMap. This module is the only place that knows where Keycloak puts its keys, token endpoint and roles. Keycloak names the address where a token was fetched as its issuer, so set `identityprovider.additionalissuers` if callers reach it at another address than components do.
+
 **Notes**
 
 Keycloak setup
