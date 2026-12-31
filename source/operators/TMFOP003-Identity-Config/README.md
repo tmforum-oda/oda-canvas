@@ -80,14 +80,42 @@ When the operator has created the client of a component, it writes a ConfigMap `
 | `roles_claim` | The claim with the roles of the caller. Dots lead into nested claims | `resource_access.<component>.roles` | `roles` |
 | `scope` | Optional. The scope to ask for to call this component, if the platform needs one | | `api://<application id>/.default` |
 
+If the `IdentityConfig` has `signIn`, the ConfigMap also has these, for a user interface that sends people to the identity platform:
+
+| Key | Value | With Keycloak | With Microsoft Entra ID |
+|---|---|---|---|
+| `sign_in_issuer` | Optional. The `iss` claim of the tokens that people get. The default is the issuer in the discovery document | `https://<host>/realms/odari` | |
+| `authorization_endpoint` | Optional. Where to send the browser to sign in, if the discovery document gives no address that works | public address | |
+| `end_session_endpoint` | Optional. Where to send the browser to sign out, in the same case | public address | |
+
 A component mounts the ConfigMap as an **optional** volume and reads it when it needs it, because the operator creates it after the pods have started. Only the Keycloak operator writes it at present.
 
-The operator needs two settings for this. They are the same for an operator for any OpenID Connect provider:
+The operator needs these settings for this. They are the same for an operator for any OpenID Connect provider:
 
 | Helm value | Environment variable | What it is |
 |---|---|---|
 | `identityprovider.issuer` | `IDENTITY_PROVIDER_ISSUER` | The issuer URL of the identity provider, at the address where components reach it. The default is the identity provider that the Canvas installs. The Keycloak operator also takes the realm from it |
 | `identityprovider.additionalissuers` | `IDENTITY_PROVIDER_ADDITIONAL_ISSUERS` | Other values that components accept in the `iss` claim, for tokens that callers fetch at another address, such as a public host name |
+| `identityprovider.signinissuer` | `IDENTITY_PROVIDER_SIGN_IN_ISSUER` | The issuer URL at the address where people's browsers reach the identity provider. The default is `identityprovider.issuer` |
+
+## Clients that people sign in with
+
+An `IdentityConfig` can ask for a client for a user interface, with `signIn` instead of `canvasSystemRole`. The operator then registers a client for the authorization code flow with PKCE, which accepts only the given addresses. It has no service account, so its credentials can't be used to call other components.
+
+```yaml
+apiVersion: oda.tmforum.org/v1
+kind: IdentityConfig
+metadata:
+  name: r1-productcatalogui
+  labels:
+    oda.tmforum.org/componentName: r1-productcatalogui
+spec:
+  signIn:
+    redirectUris:
+    - https://canvas.example.com/r1-productcatalogui/ui/auth/callback
+    postLogoutRedirectUris:
+    - https://canvas.example.com/r1-productcatalogui/ui/
+```
 
 ## Sequence Diagrams
 

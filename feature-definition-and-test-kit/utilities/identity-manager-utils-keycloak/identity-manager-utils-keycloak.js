@@ -81,6 +81,23 @@ const identityManagerUtils = {
   },
 
   /**
+   * Function that returns the addresses where people may be sent back to after they sign in
+   * @param    {String} clientName        Name of the client to check
+   * @return   {Array}                    The redirect addresses, or null if the client doesn't exist
+   */
+  getRedirectAddresses: async function(clientName) {
+    const token = await identityManagerUtils.getToken(config.baseURL, config.user, config.password);
+    const res = await axios({
+      url: '/admin/realms/' + config.realm + '/clients',
+      baseURL: config.baseURL,
+      method: 'get',
+      headers: { Authorization: 'Bearer ' + token },
+      params: { clientId: clientName }
+    });
+    return res.data.length > 0 ? res.data[0].redirectUris : null;
+  },
+
+  /**
    * Function that checks if a client exists in Keycloak
    * @param    {String} clientName        Name of the client to check
    * @return   {Boolean}                  True if client exists, false otherwise

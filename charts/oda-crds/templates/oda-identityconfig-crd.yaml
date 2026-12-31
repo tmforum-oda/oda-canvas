@@ -78,6 +78,23 @@ spec:
               canvasSystemRole:
                 description: This is the name of the role that the Canvas controllers will use to interact with the component's APIs.
                 type: string 
+              signIn:
+                description: Asks for a client that people sign in with, using the OpenID Connect authorization code flow with PKCE. Such a client has no canvasSystemRole.
+                type: object
+                properties:
+                  redirectUris:
+                    type: array
+                    description: The addresses where the identity provider may send people back to after they sign in. Each must match exactly.
+                    minItems: 1
+                    items:
+                      type: string
+                  postLogoutRedirectUris:
+                    type: array
+                    description: The addresses where the identity provider may send people to after they sign out.
+                    items:
+                      type: string
+                required:
+                - redirectUris
               componentRole:
                 description: This allows components to declare statically defined roles that should be configured in Identity Management solution. 
                 type: array

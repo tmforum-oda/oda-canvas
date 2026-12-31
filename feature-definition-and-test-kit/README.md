@@ -51,6 +51,7 @@ The list below shows the features organized by use case, with their current test
 - ✅ [F002 - Add Permission Specification Sets in Component to Identity Platform](features/UC005-F002-Bootstrap-Add-Permission-Specification-Sets-in-Component-to-Identity-Platform.feature)
 - ✅ [F003 - Add Static Roles From Component to Identity Platform](features/UC005-F003-Bootstrap-Add-Static-Roles-From-Component-to-Identity-Platform.feature)
 - ⏳ [F004 - Tell Component How To Use Identity Platform](features/UC005-F004-Bootstrap-Tell-Component-How-To-Use-Identity-Platform.feature)
+- ⏳ [F005 - Register Client That People Sign In With](features/UC005-F005-Bootstrap-Register-Client-That-People-Sign-In-With.feature)
 
 ### UC007 - Dependent APIs
 

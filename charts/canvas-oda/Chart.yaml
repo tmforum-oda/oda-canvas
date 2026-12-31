@@ -16,7 +16,8 @@ type: application
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
 
-version: 1.2.7-lt7
+version: 1.2.7-lt8
+# version: 1.2.7-lt8 - issue 770 - identityconfig-operator-keycloak 2.2.0, oda-crds 1.3.6: an IdentityConfig can ask for a client that people sign in with
 # version: 1.2.7-lt7 - issue 763 - identityconfig-operator-keycloak 2.1.0: write a ConfigMap that tells each component how to use the identity platform. Its identityprovider.issuer replaces configmap.kcrealm
 # version: 1.2.7-vh1 - issue 756 - oda-webhook 1.2.5: fixed conversion of v1 Components to v1beta3 and v1beta2 for APIs that keep their fields in specification, or have no specification url
 # version: 1.2.7-rc3 - issue 721 - hook images use kubectl 1.35.8 from tmforumodacanvas/baseimage-kubectl-curl, replacing kubectl 1.30.5 and the unmaintained bitnamilegacy/kubectl:latest
@@ -102,7 +103,7 @@ dependencies:
     repository: 'file://../canvas-namespaces'
     condition: canvas-namespaces.enabled
   - name: oda-crds
-    version: "1.3.5"
+    version: "1.3.6"
     repository: 'file://../oda-crds'
     condition: oda-crds.enabled
   - name: keycloak
@@ -113,7 +114,7 @@ dependencies:
     version: "2.0.0"
     repository: 'file://../component-operator'
   - name: identityconfig-operator-keycloak
-    version: "2.1.0"
+    version: "2.2.0"
     repository: 'file://../identityconfig-operator-keycloak'  
   - name: api-operator-istio
     version: "2.0.0"

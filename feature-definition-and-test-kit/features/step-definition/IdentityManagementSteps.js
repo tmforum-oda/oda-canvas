@@ -4,7 +4,7 @@ const resourceInventoryUtils = require('resource-inventory-utils-kubernetes');
 const identityManagerUtils = require('identity-manager-utils-keycloak');
 const componentUtils = require('component-utils');
 
-const { Given, When, Then, AfterAll, setDefaultTimeout } = require('@cucumber/cucumber');
+const { Given, When, Then, After, AfterAll, setDefaultTimeout } = require('@cucumber/cucumber');
 const chai = require('chai')
 const chaiHttp = require('chai-http')
 const assert = require('assert');
@@ -544,4 +544,49 @@ Then('the {string} component should have identity settings with the following ke
 Then('the {string} component should have no identity settings', { timeout: COMPONENT_DEPLOY_TIMEOUT + 10000 }, async function (componentName) {
   const settings = await waitForIdentitySettings(componentName, found => found === null)
   assert.equal(settings, null, `The identity settings of '${componentName}' should be removed`)
+});
+
+/**
+ * Ask the Canvas for a client that people sign in with.
+ *
+ * @param {string} name - The name of the IdentityConfig, and of the client.
+ * @param {string} redirectUri - The address where people come back to after they sign in.
+ */
+Given('an IdentityConfig {string} that asks for sign-in with the redirect address {string}', async function (name, redirectUri) {
+  await resourceInventoryUtils.createIdentityConfig(name, { signIn: { redirectUris: [redirectUri] } }, NAMESPACE)
+});
+
+/**
+ * Check that people can only be sent back to the address that was asked for.
+ *
+ * @param {string} clientName - The name of the client to check.
+ * @param {string} redirectUri - The only address that the client should accept.
+ */
+Then('the client {string} in the Identity Platform should only accept the redirect address {string}', { timeout: COMPONENT_DEPLOY_TIMEOUT + 10000 }, async function (clientName, redirectUri) {
+  const startTime = performance.now()
+  let redirectUris = await identityManagerUtils.getRedirectAddresses(clientName)
+  while (redirectUris === null && performance.now() - startTime < COMPONENT_DEPLOY_TIMEOUT) {
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    redirectUris = await identityManagerUtils.getRedirectAddresses(clientName)
+  }
+  assert.deepEqual(redirectUris, [redirectUri], `The client '${clientName}' should only accept '${redirectUri}'`)
+});
+
+/**
+ * Delete an IdentityConfig, and wait until the Canvas has cleaned up after it.
+ *
+ * @param {string} name - The name of the IdentityConfig.
+ */
+When('I delete the IdentityConfig {string}', { timeout: COMPONENT_DEPLOY_TIMEOUT + 10000 }, async function (name) {
+  await resourceInventoryUtils.deleteIdentityConfig(name, NAMESPACE)
+  const startTime = performance.now()
+  while (await resourceInventoryUtils.getIdentityConfig(name, NAMESPACE)) {
+    assert.ok(performance.now() - startTime < COMPONENT_DEPLOY_TIMEOUT, `The IdentityConfig '${name}' should be deleted`)
+    await new Promise(resolve => setTimeout(resolve, 1000))
+  }
+});
+
+// Leave nothing behind when a scenario fails or doesn't delete the IdentityConfig itself
+After({ tags: '@UC005-F005' }, async function () {
+  await resourceInventoryUtils.deleteIdentityConfig('signin-test', NAMESPACE)
 });

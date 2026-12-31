@@ -44,6 +44,23 @@ def identity_settings(client_id: str, issuer: str, additional_issuers: str = "")
     }
 
 
+def sign_in_settings(issuer: str) -> dict:
+    """
+    What an interface needs on top of the identity settings, to send people's browsers to Keycloak.
+
+    Args:
+        issuer: the issuer URL at the address where browsers reach the identity provider
+
+    Returns more content for the ConfigMap
+    """
+    issuer = issuer.rstrip("/")
+    return {
+        "sign_in_issuer": issuer,
+        "authorization_endpoint": f"{issuer}/protocol/openid-connect/auth",
+        "end_session_endpoint": f"{issuer}/protocol/openid-connect/logout",
+    }
+
+
 def write_configmap(owner: dict, namespace: str, client_id: str, settings: dict) -> None:
     """
     Creates or updates the ConfigMap. It belongs to the IdentityConfig, so Kubernetes removes it
