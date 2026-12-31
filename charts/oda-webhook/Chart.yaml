@@ -15,7 +15,8 @@ type: application
 # This is the chart version. This version number should be incremented each time you make changes
 # to the chart and its templates, including the app version.
 # Versions are expected to follow Semantic Versioning (https://semver.org/)
-version: 1.2.4
+version: 1.2.5
+# version: 1.2.5 - issue 756 - fixed conversion of v1 Components to v1beta3 and v1beta2 for APIs that keep their fields in specification, or have no specification url
 # version: 1.2.4 - Updated dockerfile to use node:22-alpine base image
 # version: 1.2.3 - updated component crd schema to allow multiple versions of an api under all functions
 # version: 1.2.2 - Added support for custom/private docker registry and image pull secrets
